@@ -78,6 +78,8 @@ def main(argv=None):
     p = sub.add_parser("remove", help="move an installed mod out of the game")
     p.add_argument("name")
     sub.add_parser("undo", help="reverse the last change")
+    p = sub.add_parser("videos", help="skip the opening videos, or play them again")
+    p.add_argument("choice", choices=("skip", "play", "status"))
     args = ap.parse_args(argv)
 
     if not args.cmd:
@@ -169,6 +171,13 @@ def command(args):
         print(f"Removed {path.name}. Use undo to bring it back.")
     elif args.cmd == "undo":
         print(manager.undo())
+    elif args.cmd == "videos":
+        if args.choice == "skip":
+            manager.skip_videos(True)
+        elif args.choice == "play":
+            manager.skip_videos(False)
+        print("The opening videos are skipped." if manager.skipping_videos()
+              else "The opening videos play.")
     return 0
 
 

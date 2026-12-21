@@ -1,4 +1,5 @@
 """The installed game: where it is, what it contains and what is running."""
+import os
 import re
 import struct
 import subprocess
@@ -29,7 +30,7 @@ def find_game():
             roots += [Path(p.replace("\\\\", "\\")) for p in re.findall(r'"path"\s+"([^"]+)"', text)]
     for root in roots:
         if (root / COMMON / "Polaris/Content/Paks").is_dir():
-            return root / COMMON
+            return Path(os.path.realpath(root / COMMON))  # as the folder is spelt on disk
     return None
 
 

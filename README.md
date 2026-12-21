@@ -18,6 +18,8 @@ Run `Tekken8ModPatcher.exe`. The game folder is found through Steam.
 - **Change slot…** moves an installed costume to another slot.
 - **Continue screen…** chooses the character on the screen shown before the main menu, and what
   they wear there.
+- **Skip opening videos** makes the game start on the continue screen. Press it again to get
+  the videos back.
 - **Choose picture…** sets the preview picture of a mod.
 - **Remove** moves a mod out of the game. **Undo** reverses the last change, as many times as
   you like.
@@ -45,6 +47,8 @@ t8patcher install mod.zip [--only TEXT] [--slot 1-4]
 t8patcher slot name 1-4              move an installed costume to another slot
 t8patcher screen Anna [--saved 1-10]  put a character on the continue screen
 t8patcher screen Roger               bring the game's own back
+t8patcher videos skip                start the game on the continue screen
+t8patcher videos play                play the opening videos again
 t8patcher remove name
 t8patcher undo
 ```
@@ -109,6 +113,16 @@ its number. If that number is empty, the game should fall back to the first cost
 After a game update, choose the character again so that the mod is made from the new menu. If the menu
 itself has changed, the app says so and writes nothing.
 
+## Opening videos
+
+The game plays a logo video and an opening movie each time it starts, and waits for them before the
+continue screen. The app sets the two videos aside and puts in their place copies cut down to their
+first picture, which is gone in a thirtieth of a second. The picture size and format stay the same, so
+the game plays them as normal videos that end at once. The originals are kept, and **Play opening
+videos** or Undo puts them back.
+
+A game update or a Steam file check restores the original videos. Press the button again afterwards.
+
 ## Oodle library
 
 The game's own files are Oodle-compressed, so costume slots, the continue screen, the game's
@@ -125,7 +139,7 @@ pip install pillow
 python -m t8patcher                              run from source
 python -m unittest discover -s tests -t .        run the tests
 pip install pyinstaller
-pyinstaller --onefile --windowed --name Tekken8ModPatcher app.py
+pyinstaller --onefile --windowed --icon assets/icon.ico --name Tekken8ModPatcher app.py
 ```
 
 GitHub Actions runs the tests and builds both programs on every push.

@@ -2,6 +2,7 @@
 import json
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -12,6 +13,7 @@ from PIL import Image
 
 from . import game as game_mod
 from . import menu
+from . import movies
 from . import slots as slot_mod
 from .check import FUTURE_SAFE, codes, find_slots, open_mods
 from .iostore import PARTS, Container, load_order
@@ -71,9 +73,11 @@ class Manager:
             raise ManageError("Close Tekken 8 first")
 
     def _move(self, pairs):
-        for _, dst in pairs:
-            if dst.exists():
+        freed = set()
+        for src, dst in pairs:  # a file may go where an earlier one in the list moved away from
+            if dst.exists() and dst not in freed:
                 raise ManageError(f"{dst.name} already exists")
+            freed.add(src)
         done = []
         try:
             for src, dst in pairs:
@@ -295,6 +299,64 @@ class Manager:
             self._do("continue screen change", pairs,
                      [(p, self.game.mods / (stem + p.suffix)) for p in parts(new)])
         return self.game.mods / (stem + ".utoc")
+
+    def skipping_videos(self):
+        return movies.skipping(self.game)
+
+    def skip_videos(self, skip=True):
+        """Cut the start-up videos to a single picture, or put the originals back."""
+        self._guard()
+        videos = movies.startup_videos(self.game)
+        if not videos:
+            raise ManageError("No start-up videos found in this game folder")
+        shelf = self._shelf()
+        if not skip:
+            originals = self._saved_videos()
+            if not originals:
+                raise ManageError("The original start-up videos are already in place")
+            back = [v for v in videos if v.name in originals]
+            self._swap("opening videos back", [(v, shelf / v.name) for v in back],
+                       [(originals[v.name], v) for v in back])
+            return
+        todo = []
+        for v in videos:
+            try:
+                if not movies.is_short(movies.read_head(v)):
+                    todo.append(v)
+            except (movies.MovieError, struct.error) as e:
+                raise ManageError(f"{v.name} could not be read: {e}") from e
+        if not todo:
+            raise ManageError("The opening videos are already skipped")
+        with tempfile.TemporaryDirectory(dir=self.state if self.state.is_dir() else None) as tmp:
+            added = []
+            for v in todo:
+                try:
+                    short = movies.shorten_file(v)
+                except (movies.MovieError, struct.error) as e:
+                    raise ManageError(f"{v.name} could not be shortened: {e}") from e
+                (Path(tmp) / v.name).write_bytes(short)
+                added.append((Path(tmp) / v.name, v))
+            self._swap("skip opening videos", [(v, shelf / v.name) for v in todo], added)
+
+    def _swap(self, kind, out, into):
+        """Set files aside, put others in their place, and record it as one change."""
+        self._move(out)
+        try:
+            self._move(into)
+        except ManageError:
+            self._move([(b, a) for a, b in out])
+            raise
+        self._save(self.history() + [{"kind": kind, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                      "moves": [[str(a), str(b)] for a, b in out],
+                                      "added": [str(b) for _, b in into]}])
+
+    def _saved_videos(self):
+        """The originals set aside by the latest skip that are still on the shelf."""
+        for record in reversed(self.history()):
+            if record["kind"] == "skip opening videos":
+                found = {Path(a).name: Path(b) for a, b in record["moves"] if Path(b).is_file()}
+                return found
+        return {}
 
     def install(self, paths, targets=None, pictures=None):
         """Copy containers into ~mods, each with a load number of its own.

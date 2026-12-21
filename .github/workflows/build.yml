@@ -16,8 +16,8 @@ jobs:
       - run: pip install pillow
       - run: python -m unittest discover -s tests -t .
       - run: pip install pyinstaller
-      - run: pyinstaller --onefile --windowed --name Tekken8ModPatcher app.py
-      - run: pyinstaller --onefile --console --name t8patcher app.py
+      - run: pyinstaller --onefile --windowed --icon assets/icon.ico --name Tekken8ModPatcher app.py
+      - run: pyinstaller --onefile --console --icon assets/icon.ico --name t8patcher app.py
       - uses: actions/upload-artifact@v4
         with:
           name: Tekken8ModPatcher

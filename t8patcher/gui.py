@@ -154,18 +154,16 @@ class App(tk.Tk):
         super().__init__()
         self.title("Tekken 8 Mod Patcher")
         theme.apply(self)
+        theme.set_icon(self)
         self.geometry("1180x760")
         self.minsize(1000, 640)
         self.reports, self.manager = {}, None
         self.results = queue.Queue()
 
-        header = ttk.Frame(self, style="Panel.TFrame", padding=(20, 14))
+        header = ttk.Frame(self, style="Panel.TFrame", padding=(0, 0, 20, 0))
         header.pack(fill="x")
-        names = ttk.Frame(header, style="Panel.TFrame")
-        names.pack(side="left")
-        ttk.Label(names, text="Tekken 8 Mod Patcher", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(names, text="Check, repair and manage installed mods",
-                  style="PanelMuted.TLabel").pack(anchor="w")
+        theme.banner(header, "Tekken 8 Mod Patcher", "Check, repair and manage installed mods").pack(
+            side="left", fill="x", expand=True)
         self.folder = tk.StringVar(value=str(folder or find_game() or ""))
         browse = ttk.Button(header, text="Change folder…", command=self.browse)
         browse.pack(side="right")
@@ -181,15 +179,14 @@ class App(tk.Tk):
         self.status = ttk.Label(bar, style="Muted.TLabel")
         self.status.pack(side="left")
 
-        row = ttk.Frame(self, padding=(20, 14, 20, 12))
+        row = ttk.Frame(self, padding=(20, 14, 20, 6))
         row.pack(fill="x")
         self.buttons = [browse]
         groups = (
             (("Install archive…", self.install_file, "Accent.TButton"),
              ("Install folder…", self.install_folder, "TButton")),
             (("Repair", self.fix, "TButton"), ("Change slot…", self.change_slot, "TButton"),
-             ("Choose picture…", self.choose_picture, "TButton"),
-             ("Continue screen…", self.change_screen, "TButton")),
+             ("Choose picture…", self.choose_picture, "TButton")),
             (("Remove", self.remove, "TButton"), ("Undo", self.undo, "TButton")),
         )
         for group in groups:
@@ -201,6 +198,18 @@ class App(tk.Tk):
         b = ttk.Button(row, text="Check again", command=self.refresh)
         b.pack(side="right")
         self.buttons.append(b)
+
+        game_row = ttk.Frame(self, padding=(20, 4, 20, 12))
+        game_row.pack(fill="x")
+        ttk.Label(game_row, text="GAME", style="Section.TLabel").pack(side="left", padx=(0, 12))
+        b = ttk.Button(game_row, text="Continue screen…", command=self.change_screen)
+        b.pack(side="left", padx=(0, 6))
+        self.buttons.append(b)
+        self.videos = ttk.Button(game_row, text="Skip opening videos", command=self.toggle_videos)
+        self.videos.pack(side="left", padx=(0, 10))
+        self.buttons.append(self.videos)
+        self.videos_note = ttk.Label(game_row, style="Muted.TLabel")
+        self.videos_note.pack(side="left")
 
         middle = ttk.Frame(self, padding=(20, 0))
         middle.pack(fill="both", expand=True)
@@ -262,6 +271,7 @@ class App(tk.Tk):
         self.status["text"] = (f"{len(reports)} mods installed, {bad} with a crash risk, "
                                f"{fixable} can be repaired.")
         self.preview.clear()
+        self.show_videos()
         self.write("Select a mod to see what was found." if reports else "No mods installed.")
 
     def change(self, message, job):
@@ -337,6 +347,22 @@ class App(tk.Tk):
         paths = self.tree.selection()
         if paths:
             self.change("Removing…", lambda: [self.manager.remove(p) for p in paths])
+
+    def show_videos(self):
+        try:
+            on = bool(self.manager) and self.manager.skipping_videos()
+        except OSError:
+            on = False
+        self.videos["text"] = "Play opening videos" if on else "Skip opening videos"
+        self.videos_note["text"] = ("The game starts on the continue screen." if on
+                                    else "The game plays its logo and opening movie first.")
+
+    def toggle_videos(self):
+        def job():
+            self.manager.skip_videos(not self.manager.skipping_videos())
+            return self.manager.skipping_videos()
+        if self.manager:
+            self.run_job("Changing the opening videos…", job, lambda on: self.show_videos())
 
     def undo(self):
         self.change("Undoing…", lambda: self.manager.undo())
