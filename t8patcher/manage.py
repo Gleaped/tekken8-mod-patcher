@@ -201,40 +201,70 @@ class Manager:
             done.append(path)
         return moved
 
-    def _to_slot(self, path, target, folder):
-        """A copy of the mod in another costume slot, or the mod itself if it is there."""
+    def _slot_of(self, path):
         c = Container(path)
         found = find_slots(self.game, c, c.entries())
         if not found:
-            raise ManageError(f"{path.name} has no costume that can change slots")
+            raise ManageError(f"{Path(path).name} has no costume that can change slots")
         if len(found) > 1:
-            raise ManageError(f"{path.name} covers several costumes, so it cannot change slots")
-        code, source = found[0]
+            raise ManageError(f"{Path(path).name} covers several costumes, so it cannot change slots")
+        return found[0]
+
+    def _to_slot(self, path, target, folder, layers=()):
+        """A copy of the mod in another costume slot, or the mod itself if it is there."""
+        code, source = self._slot_of(path)
         if source == target:
             return path
         try:
-            return slot_mod.move(self.game, path, code, source, target, folder)[0]
+            return slot_mod.move(self.game, path, code, source, target, folder, layers)[0]
         except slot_mod.SlotError as e:
             raise ManageError(f"{path.name}: {e}") from e
 
     def companions(self, path):
-        """Installed mods that change parts of this one. They do not follow it to a new slot."""
+        """Other installed mods for the same costume that share parts with this one.
+
+        They move with it, so the costume stays whole in its new slot.
+        """
+        path = Path(path)
         mods = open_mods(self.game.installed())
-        me, mine = mods.pop(Path(path))
-        return [p.name for p, (c, e) in mods.items() if c.order > me.order and e.keys() & mine.keys()]
+        me = mods.pop(path)
+        try:
+            mine = self._slot_of(path)
+        except ManageError:
+            return []
+        same = {p: e for p, (c, e) in mods.items() if find_slots(self.game, c, e) == [mine]}
+        group, keys, grew = [], set(me[1]), True
+        while grew:
+            grew = False
+            for p, e in same.items():
+                if p not in group and e.keys() & keys:
+                    group.append(p)
+                    keys |= e.keys()
+                    grew = True
+        return sorted(group, key=lambda p: (load_order(p.name), p.name))
+
+    def occupants(self, path, target):
+        """Installed mods already made for the slot a costume would move to."""
+        code, _ = self._slot_of(path)
+        return [p for p, (c, e) in open_mods(self.game.installed()).items()
+                if p != Path(path) and (code, target) in find_slots(self.game, c, e)]
 
     def change_slot(self, path, target):
-        """Put an installed costume in another slot. Returns its new path."""
+        """Put an installed costume, with the mods that change its parts, in another slot.
+
+        Returns its new path.
+        """
         self._guard()
         path = Path(path)
+        layers = self.companions(path)
         with tempfile.TemporaryDirectory() as tmp:
-            new = self._to_slot(path, target, Path(tmp))
+            new = self._to_slot(path, target, Path(tmp), layers)
             if new == path:
                 raise ManageError("The costume is already in that slot")
             stem = numbered(new.stem, pick_number(self._bounds(new, False)[0], None, self._taken()))
             shelf = self._shelf()
             self.pictures.copy(path, new)
-            self._do("slot change", [(p, shelf / p.name) for p in parts(path)],
+            self._do("slot change", [(p, shelf / p.name) for m in (path, *layers) for p in parts(m)],
                      [(p, path.with_name(stem + p.suffix)) for p in parts(new)])
         return path.with_name(stem + ".utoc")
 

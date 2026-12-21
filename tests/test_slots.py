@@ -182,10 +182,27 @@ class SlotTest(GameTest):
         self.assertEqual(report.level, WARN)
         self.assertIn("is shown instead", report.findings[-1].text)
 
-    def test_lists_mods_that_will_not_follow(self):
+    def test_mods_that_change_parts_of_a_costume_move_with_it(self):
         old, = self.manager.install([self.mod])
-        fix, = self.manager.install([self.make("1p", stem="Colours_P")])
-        self.assertEqual(self.manager.companions(old), [fix.name])
+        colours = container(self.root / "src", "Colours_P", {mesh("kal", "1p"): (5, [], [])},
+                            {mesh("kal", "1p"): b"colours" * 100})
+        fix, = self.manager.install([colours])
+        self.assertEqual(self.manager.companions(old), [fix])
+        new = self.manager.change_slot(old, "1p_v2")
+        self.assertEqual((self.found(new), self.installed()), ([("kal", "1p_v2")], {new.name}))
+        c = Container(new)
+        bulk = [c.read(k) for k, i in enumerate(c.ids) if i[11] == 2]
+        self.assertEqual(bulk, [b"colours" * 100])  # the later mod's part wins
+        self.manager.undo()
+        self.assertEqual(self.installed(), {old.name, fix.name})
+
+    def test_a_mod_for_another_slot_does_not_move(self):
+        old, = self.manager.install([self.mod])
+        other, = self.manager.install([self.make("1p_v1", stem="Other_P")])
+        self.assertEqual(self.manager.companions(old), [])
+        self.assertEqual(self.manager.occupants(old, "1p_v1"), [other])
+        new = self.manager.change_slot(old, "1p_v1")
+        self.assertEqual(self.installed(), {new.name, other.name})
 
 
 class PictureTest(unittest.TestCase):

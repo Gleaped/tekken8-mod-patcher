@@ -146,10 +146,13 @@ def command(args):
                 show(check(game, path, open_mods(game.installed())))
     elif args.cmd == "slot":
         path = find_installed(game, args.name)
-        others = manager.companions(path)
-        new = manager.change_slot(path, slot_for(game, path, args.slot))
+        others, target = manager.companions(path), slot_for(game, path, args.slot)
+        there = manager.occupants(path, target)
+        new = manager.change_slot(path, target)
         if others:
-            print("These mods changed parts of it and no longer apply to it: " + ", ".join(others))
+            print("Moved with it: " + ", ".join(p.name for p in others))
+        if there:
+            print("Shown instead of: " + ", ".join(p.name for p in there))
         show(check(game, new, open_mods(game.installed())))
     elif args.cmd == "screen":
         if not has_oodle():

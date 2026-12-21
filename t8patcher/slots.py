@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import package
 from .cityhash import package_id
-from .iostore import PACKAGE, Container, ContainerError
+from .iostore import PACKAGE, PACKAGE_CHUNKS, Container, ContainerError
 from .writer import write_container
 
 SLOTS = ("1p", "1p_v1", "1p_v2", "1p_p", "1p_v3", "sp01")
@@ -104,6 +104,49 @@ class View:
         return out
 
 
+class Layers:
+    """Several mods for one costume read as one, the later loading ones on top.
+
+    A costume often comes as a base mod and smaller mods that change some of its
+    parts, such as colours. Moving only one of them would leave the others behind.
+    """
+
+    def __init__(self, paths):
+        self.layers = sorted((Container(p) for p in paths), key=lambda c: (c.order, c.path.name))
+        self.path, self.order = self.layers[-1].path, self.layers[-1].order
+        self._entries, owner = {}, {}
+        for c in self.layers:
+            for pid, entry in c.entries().items():
+                self._entries[pid], owner[pid] = entry, c
+        chunks = {}
+        for c in self.layers:
+            for k, i in enumerate(c.ids):
+                if i[11] in PACKAGE_CHUNKS:
+                    if owner.get(i[:8]) is c:
+                        chunks[i] = c, k
+                elif i[11] != 6:  # container headers are written again
+                    chunks[i] = c, k
+        self.ids, self._from = list(chunks), list(chunks.values())
+        self.names = {n: c.names[k] for n, (c, k) in enumerate(self._from) if k in c.names}
+        self._index = {}
+        for n, i in enumerate(self.ids):
+            if i[11] in PACKAGE_CHUNKS:
+                self._index.setdefault(i[:8], []).append(n)
+
+    def entries(self):
+        return dict(self._entries)
+
+    def load(self, n):
+        c, k = self._from[n]
+        return c.load(k)
+
+    def find(self, pid):
+        return self._index.get(pid, [])
+
+    def package_names(self):
+        return {self.ids[k][:8]: p for k, p in self.names.items() if self.ids[k][11] == PACKAGE}
+
+
 def _meshes(view, code, slot):
     """Item packages and meshes that belong to a slot."""
     ip = item_id(code, slot)
@@ -181,14 +224,15 @@ def _point(view, target_ip, source_ip, new_ids):
     return entry._replace(imports=tuple(imports)), bytes(data)
 
 
-def move(game, utoc, code, source, target, folder):
+def move(game, utoc, code, source, target, folder, layers=()):
     """Write a copy of the mod that puts its costume in another slot.
 
+    layers: other mods for the same costume, which go into the copy with it.
     Returns (path of the new .utoc, names of parts that were left out). The
     original files are not changed.
     """
     utoc, folder = Path(utoc), Path(folder)
-    c = Container(utoc)
+    c = Layers([utoc, *layers]) if layers else Container(utoc)
     entries = c.entries()
     view = View(game, c, entries)
     if source == target:

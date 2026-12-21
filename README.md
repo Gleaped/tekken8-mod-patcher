@@ -84,7 +84,9 @@ cannot put it in a tie.
 
 Moving a costume makes a private copy of its parts and points the new slot at them. The slot it
 was made for goes back to the game's own costume. A moved costume is shown before another mod
-made for the same slot, and the app says so when that happens. A mod that covers several costumes
+made for the same slot, and the app says so when that happens. Mods that change parts of the same
+costume, such as a colour fix made for a base mod, move together as one copy, with the later mod's
+parts on top, so the costume looks the same in its new slot. A mod that covers several costumes
 stays as made. Special costumes outside the four slots can be moved into a slot, but not the other
 way round.
 
