@@ -1,0 +1,8 @@
+__pycache__/
+build/
+dist/
+*.spec
+oo2core_*.dll
+*.utoc
+*.ucas
+*.pak

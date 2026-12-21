@@ -1,0 +1,24 @@
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pillow
+      - run: python -m unittest discover -s tests -t .
+      - run: pip install pyinstaller
+      - run: pyinstaller --onefile --windowed --name Tekken8ModPatcher app.py
+      - run: pyinstaller --onefile --console --name t8patcher app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tekken8ModPatcher
+          path: dist/*.exe
