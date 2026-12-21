@@ -250,9 +250,9 @@ class Container:
                     e = base + 24 * j
                     exports, bundles, count, offset = struct.unpack_from("<4I", h, e)
                     at = e + 8 + offset
-                    ids = tuple(h[at + 8 * x:at + 8 * x + 8] for x in range(count))
-                    if ids and len(ids[-1]) != 8:
+                    if at + 8 * count > len(h):
                         raise ContainerError(f"{self.path.name}: package list is damaged")
+                    ids = tuple(h[at + 8 * x:at + 8 * x + 8] for x in range(count))
                     count, offset = struct.unpack_from("<2I", h, e + 16)
                     at = e + 16 + offset
                     out[h[20 + 8 * j:28 + 8 * j]] = Entry(

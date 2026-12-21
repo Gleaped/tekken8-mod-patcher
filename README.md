@@ -16,6 +16,8 @@ Run `Tekken8ModPatcher.exe`. The game folder is found through Steam.
   characters it changes, and you choose what to install. For a costume you can also choose
   which of the character's four costume slots it goes in.
 - **Change slot…** moves an installed costume to another slot.
+- **Continue screen…** chooses the character on the screen shown before the main menu, and what
+  they wear there.
 - **Choose picture…** sets the preview picture of a mod.
 - **Remove** moves a mod out of the game. **Undo** reverses the last change, as many times as
   you like.
@@ -41,6 +43,8 @@ t8patcher check "New costume.zip"    check a download without installing it
 t8patcher fix [name ...]             repair all, or the ones named
 t8patcher install mod.zip [--only TEXT] [--slot 1-4]
 t8patcher slot name 1-4              move an installed costume to another slot
+t8patcher screen Anna [--saved 1-10]  put a character on the continue screen
+t8patcher screen Roger               bring the game's own back
 t8patcher remove name
 t8patcher undo
 ```
@@ -61,6 +65,21 @@ The repair renames the mod's files to a higher number, such as `Costume_1000_P`,
 record and data are used together. The contents do not change. Mods that already load after it
 still do.
 
+## Mods for several characters
+
+A mod such as a shirt or a body texture can change many characters at once. The app names every
+character a mod changes, from its folders and file names and from the game's own record of which
+characters use each shared part. The install window shows that list before anything is installed.
+
+When two mods change the same asset, the one with the higher load order wins. Repair and install
+set the order so that a mod for fewer characters loads after a pack for many, so a costume made
+for one character still shows over a pack that covers everyone. Mods that already load in that
+order keep their numbers.
+
+A mod that works today but shares parts with the game at the same order as a game patch gets a
+note. Its repair gives it a number of 1000 or more, which no game patch uses, so a later update
+cannot put it in a tie.
+
 ## Costume slots and pictures
 
 Moving a costume makes a private copy of its parts and points the new slot at them. The slot it
@@ -73,11 +92,27 @@ The preview is a picture that came with the download or one you chose. If there 
 shows the game's own picture of the costume the mod replaces, and says so. It does not render
 the mod itself.
 
+## Continue screen
+
+The game asks for its newest character, Roger, by number on this screen, and has no setting for it.
+The app reads that menu script from your copy of the game and writes a small mod in which it asks
+for the character you chose, with that character's own menu pose. Any of the game's characters can
+be chosen. Choosing another one replaces the earlier choice, and Roger takes the mod out.
+
+The only costumes the menu can ask for by number are the ones you saved in the game's customization
+menu, 1 to 10. "The game's choice of costume" leaves it to the game. To show one of the four standard
+costumes, or a costume mod in one of those slots, save it in the game's customization menu and choose
+its number. If that number is empty, the game should fall back to the first costume.
+
+After a game update, choose the character again so that the mod is made from the new menu. If the menu
+itself has changed, the app says so and writes nothing.
+
 ## Oodle library
 
-The game's own files are Oodle-compressed, so costume slots, the game's pictures and the checks
-inside compressed mods need an `oo2core_8_win64.dll` that you already have, next to the app. It is
-not included here because it is proprietary. The other checks, repairs and installs work without it.
+The game's own files are Oodle-compressed, so costume slots, the continue screen, the game's
+pictures and the checks inside compressed mods need an `oo2core_8_win64.dll` that you already
+have, next to the app. It is not included here because it is proprietary. The other checks,
+repairs and installs work without it.
 
 ## Build
 

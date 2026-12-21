@@ -8,15 +8,15 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import slots
-from .check import CRASH, LABELS, NOTE, OK, WARN, character, check, open_mods
+from . import menu, slots
+from .check import CRASH, LABELS, NOTE, OK, WARN, character, check, open_mods, saved_label
 from .game import Game, find_game
 from .iostore import ContainerError, has_oodle
 from .manage import Manager, unpack
 from .pictures import KINDS, nearby, slot_picture
 
 COLOURS = {OK: "#1a7f37", NOTE: "#57606a", WARN: "#9a6700", CRASH: "#cf222e"}
-NO_OODLE = ("Costume slots and the game's pictures need the Oodle library. "
+NO_OODLE = ("Costume slots, the continue screen and the game's pictures need the Oodle library. "
             "Put oo2core_8_win64.dll next to the app and restart it.")
 LARGE, SMALL = (252, 344), (105, 143)
 
@@ -26,7 +26,9 @@ def details(report):
     if report.places:
         lines.append("Costume: " + "; ".join(report.places))
     elif report.characters:
-        lines.append("Changes: " + ", ".join(report.characters))
+        count = f"{len(report.characters)} characters: " if len(report.codes) > 1 else ""
+        lines.append("Changes: " + count + ", ".join(report.characters))
+    lines += [f"\n{line}" for line in getattr(report, "order", ())]
     lines += [f"\n{f.text}" + (" Repair can fix this." if f.fixable else "")
               for f in report.findings]
     return "\n".join(lines)
@@ -65,7 +67,15 @@ def fill(tree, reports):
     tree.delete(*tree.get_children())
     for r in reports:
         tree.insert("", "end", iid=str(r.path), text=r.path.name, tags=(str(r.level),),
-                    values=(LABELS[r.level], "; ".join(r.places) or ", ".join(r.characters)))
+                    values=(LABELS[r.level], who(r)))
+
+
+def who(report):
+    if report.places:
+        return "; ".join(report.places)
+    if len(report.codes) > 3:
+        return f"{len(report.codes)} characters"
+    return ", ".join(report.characters)
 
 
 class Preview(ttk.Frame):
@@ -138,7 +148,7 @@ class App(tk.Tk):
         super().__init__()
         self.title("Tekken 8 Mod Patcher")
         self.geometry("1000x640")
-        self.minsize(820, 600)
+        self.minsize(860, 600)
         self.reports, self.manager = {}, None
         self.results = queue.Queue()
 
@@ -159,7 +169,8 @@ class App(tk.Tk):
         for label, command in (
                 ("Install archive…", self.install_file), ("Install folder…", self.install_folder),
                 ("Repair", self.fix), ("Change slot…", self.change_slot),
-                ("Choose picture…", self.choose_picture), ("Remove", self.remove),
+                ("Choose picture…", self.choose_picture),
+                ("Continue screen…", self.change_screen), ("Remove", self.remove),
                 ("Undo", self.undo), ("Check again", self.refresh)):
             b = ttk.Button(row, text=label, command=command)
             b.pack(side="left", padx=(0, 6))
@@ -268,7 +279,7 @@ class App(tk.Tk):
         if not paths:
             self.status["text"] = "Nothing here needs a repair."
             return
-        self.change("Repairing…", lambda: [self.manager.fix(p) for p in paths])
+        self.change("Repairing…", lambda: self.manager.repair(paths))
 
     def change_slot(self):
         report = self.one()
@@ -287,6 +298,12 @@ class App(tk.Tk):
             except (OSError, Image.DecompressionBombError) as e:
                 messagebox.showerror(self.title(), f"That picture could not be opened: {e}")
             self.on_select()
+
+    def change_screen(self):
+        if not has_oodle():
+            self.status["text"] = NO_OODLE
+        elif self.manager:
+            ScreenDialog(self)
 
     def remove(self):
         paths = self.tree.selection()
@@ -313,7 +330,12 @@ class App(tk.Tk):
         tmp = tempfile.TemporaryDirectory()
 
         def look():
-            found = [check(self.manager.game, p) for p in unpack(source, tmp.name)]
+            game, paths = self.manager.game, unpack(source, tmp.name)
+            others = open_mods([*game.installed(), *paths])
+            found = [check(game, p, others) for p in paths]
+            order = self.manager.preview(paths)
+            for r in found:
+                r.order = order.get(r.path, [])
             return found, {str(r.path): nearby(r.path, source, tmp.name) for r in found}
 
         self.run_job("Reading the mod…", look, lambda found: Picker(self, *found, tmp))
@@ -358,6 +380,73 @@ class SlotDialog(tk.Toplevel):
             app.change("Changing slot…", lambda: app.manager.change_slot(path, target))
 
 
+class ScreenDialog(tk.Toplevel):
+    """Chooses the character on the continue screen and what they wear."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app, game = app, app.manager.game
+        self.title("Continue screen")
+        self.resizable(False, False)
+        self.codes = sorted(menu.characters(game), key=character)
+        old = app.manager.screens()
+        now = (menu.read(old[0]) if old else None) or menu.Choice(menu.STOCK)
+
+        self.preview = Preview(self)
+        self.preview.pack(side="right", fill="y", padx=8, pady=8)
+        left = ttk.Frame(self, padding=8)
+        left.pack(side="left", fill="both", expand=True)
+        ttk.Label(left, text="Character").pack(anchor="w")
+        box = ttk.Frame(left)
+        box.pack(fill="both", expand=True, pady=(2, 8))
+        self.list = tk.Listbox(box, exportselection=False, activestyle="none", width=34, height=14)
+        self.list.insert("end", *(character(c) + (" (the game's own)" if c == menu.STOCK else "")
+                                  for c in self.codes))
+        bar = ttk.Scrollbar(box, command=self.list.yview)
+        self.list.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        self.list.pack(side="left", fill="both", expand=True)
+
+        ttk.Label(left, text="Costume").pack(anchor="w")
+        self.saved = ttk.Combobox(left, state="readonly", values=[
+            saved_label(n).capitalize() for n in (None, *menu.SAVED)])
+        self.saved.current(now.saved or 0)
+        self.saved.pack(fill="x", pady=(2, 4))
+        ttk.Label(left, wraplength=300, text=(
+            "On this screen the game can only be told to use a costume saved in its own "
+            "customization menu. To show one of the four standard costumes, save it there "
+            "first, then choose its number here.")).pack(anchor="w")
+        row = ttk.Frame(left)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Button(row, text="Apply", command=self.apply).pack(side="right")
+        ttk.Button(row, text="Cancel", command=self.destroy).pack(side="right", padx=6)
+
+        self.now = now
+        self.list.bind("<<ListboxSelect>>", self.on_select)
+        self.list.selection_set(self.codes.index(now.code))
+        self.list.see(self.codes.index(now.code))
+        self.on_select()
+        self.transient(app)
+        self.grab_set()
+
+    def choice(self):
+        return menu.Choice(self.codes[self.list.curselection()[0]], self.saved.current() or None)
+
+    def on_select(self, _=None):
+        code, game = self.choice().code, self.app.manager.game
+        try:
+            first = slots.slots(game, code)[:1]
+            self.preview.set(first and slot_picture(game, code, first[0]), character(code))
+        except (ContainerError, OSError) as e:
+            self.preview.set(None, f"The game's picture could not be read: {e}")
+
+    def apply(self):
+        app, choice = self.app, self.choice()
+        self.destroy()
+        if choice != self.now:
+            app.change("Changing the continue screen…", lambda: app.manager.set_screen(choice))
+
+
 class Picker(tk.Toplevel):
     """Shows what a download contains, then installs the chosen files and slots."""
 
@@ -370,7 +459,8 @@ class Picker(tk.Toplevel):
         ttk.Label(self, padding=8, wraplength=920, text=(
             "Select the files to install (Ctrl+click for several). Files that change the same "
             "costume are usually alternatives, so pick one. Load order is repaired "
-            "during installation.")).pack(fill="x")
+            "during installation: a mod made for fewer characters loads after a pack for many.")
+            ).pack(fill="x")
         row = ttk.Frame(self, padding=8)
         row.pack(side="bottom", fill="x")
         ttk.Button(row, text="Install selected", command=self.install).pack(side="right")
@@ -381,6 +471,8 @@ class Picker(tk.Toplevel):
         middle.pack(fill="both", expand=True)
         self.preview = Preview(middle)
         self.preview.pack(side="right", fill="y")
+        self.text = tk.Text(middle, height=9, wrap="word", state="disabled", padx=8, pady=6)
+        self.text.pack(side="bottom", fill="x", pady=8)
         frame, self.tree = make_tree(middle, selectmode="extended")
         frame.pack(fill="both", expand=True)
         fill(self.tree, reports)
@@ -397,6 +489,7 @@ class Picker(tk.Toplevel):
         self.current = self.tree.focus() if self.tree.focus() in picked else (picked or ("",))[-1]
         report = self.reports.get(self.current)
         self.slots.show(report, self.targets.get(self.current))
+        App.write(self, details(report) if report else "")
         if not report:
             self.preview.clear()
             return

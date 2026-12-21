@@ -48,7 +48,8 @@ def container(folder, stem, packages, bulk=None):
     for name, (kind, extra, uses) in packages.items():
         pid = package_id(name)
         chunks[pid + MAIN] = cooked(name, kind, extra, uses)
-        entries[pid] = Entry(1, 1, tuple(package_id(u) for u, _ in uses))
+        h = package.Header(chunks[pid + MAIN])
+        entries[pid] = Entry((h.bundles_at - h.exports_at) // package.EXPORT_SIZE, 1, tuple(package_id(u) for u, _ in uses))
         names[pid] = "Polaris/Content/" + name.split("/", 2)[-1] + ".uasset"
         if name in (bulk or {}):
             chunks[pid + BULK] = bulk[name]
@@ -71,7 +72,9 @@ def costume(code, slot):
     }
 
 
-class SlotTest(unittest.TestCase):
+class GameTest(unittest.TestCase):
+    """A small game folder to install mods in."""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -99,6 +102,8 @@ class SlotTest(unittest.TestCase):
     def installed(self):
         return {p.name for p in self.game.installed()}
 
+
+class SlotTest(GameTest):
     def test_slots_and_labels(self):
         self.assertEqual(slots.slots(self.game, "kal"), ["1p", "1p_v1", "1p_v2", "1p_p"])
         self.assertEqual(slots.label(self.game, "kal", "1p_p"), "Costume 4")

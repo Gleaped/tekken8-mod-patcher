@@ -4,8 +4,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import slots
-from .check import CRASH, LABELS, check, open_mods
+from . import menu, slots
+from .check import CRASH, LABELS, character, check, open_mods
 from .game import Game, find_game
 from .iostore import ContainerError, has_oodle, load_oodle
 from .manage import Manager, ManageError, unpack
@@ -46,6 +46,15 @@ def slot_for(game, path, number):
     return slots.slots(game, found[0][0])[number - 1]
 
 
+def find_character(game, name):
+    """The code of a character given by name or code."""
+    names = {character(c): c for c in menu.characters(game)}
+    found = [c for n, c in names.items() if name.lower() in (n.lower(), c)]
+    if not found:
+        raise ManageError(f"No character is called {name!r}. Choose from: {', '.join(sorted(names))}")
+    return found[0]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="t8patcher", description="Check, repair and install Tekken 8 mods")
     ap.add_argument("--game", type=Path, help="Tekken 8 folder (found through Steam by default)")
@@ -62,6 +71,10 @@ def main(argv=None):
     p = sub.add_parser("slot", help="move an installed costume to another slot")
     p.add_argument("name")
     p.add_argument("slot", type=int, choices=(1, 2, 3, 4))
+    p = sub.add_parser("screen", help="choose the character on the continue screen")
+    p.add_argument("character", help="a name; Roger is the game's own")
+    p.add_argument("--saved", type=int, choices=menu.SAVED, metavar="1-10",
+                   help="which of that character's saved costumes to wear")
     p = sub.add_parser("remove", help="move an installed mod out of the game")
     p.add_argument("name")
     sub.add_parser("undo", help="reverse the last change")
@@ -105,22 +118,25 @@ def command(args):
 
     if args.cmd == "fix":
         paths = [find_installed(game, n) for n in args.names] or game.installed()
-        fixed = 0
-        for path in paths:
-            if check(game, path, open_mods(game.installed())).fixable:
-                new = manager.fix(path)
-                fixed += 1
-                print(f"{path.name} -> {new.name}")
-                show(check(game, new, open_mods(game.installed())))
-        print(f"{fixed} fixed")
+        others = open_mods(game.installed())
+        paths = [p for p in paths if check(game, p, others).fixable]
+        moved = manager.repair(paths) if paths else {}
+        for path, new in moved.items():
+            print(f"{path.name} -> {new.name}")
+            show(check(game, new, open_mods(game.installed())))
+        print(f"{len(moved)} moved")
     elif args.cmd == "install":
         with tempfile.TemporaryDirectory() as tmp:
             found = unpack(args.source, tmp)
             if args.only:
                 found = [p for p in found if any(t.lower() in p.stem.lower() for t in args.only)]
             elif len(found) > 1:
+                others = open_mods([*game.installed(), *found])
+                order = manager.preview(found)
                 for p in found:
-                    show(check(game, p))
+                    show(check(game, p, others))
+                    for line in order.get(p, ()):
+                        print(f"    * {line}")
                 raise ManageError(f"{len(found)} containers found. Choose with --only TEXT, "
                                   "or --only \"\" for all")
             if not found:
@@ -135,6 +151,15 @@ def command(args):
         if others:
             print("These mods changed parts of it and no longer apply to it: " + ", ".join(others))
         show(check(game, new, open_mods(game.installed())))
+    elif args.cmd == "screen":
+        if not has_oodle():
+            raise ManageError("the continue screen needs the Oodle library: "
+                              "put oo2core_8_win64.dll next to the app")
+        new = manager.set_screen(menu.Choice(find_character(game, args.character), args.saved))
+        if new:
+            show(check(game, new, open_mods(game.installed())))
+        else:
+            print("The game's own continue screen is back.")
     elif args.cmd == "remove":
         path = find_installed(game, args.name)
         manager.remove(path)

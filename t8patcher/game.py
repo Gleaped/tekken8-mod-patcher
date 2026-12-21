@@ -4,6 +4,7 @@ import struct
 import subprocess
 from pathlib import Path
 
+from . import packs
 from .iostore import PACKAGE, Container, ContainerError
 
 EXE = "Polaris-Win64-Shipping.exe"
@@ -48,7 +49,7 @@ class Game:
         if not self.paks.is_dir():
             raise FileNotFoundError(f"No Tekken 8 found in {folder}")
         self.mods = self.paks / "~mods"
-        self._packages = self._natives = None
+        self._packages = self._natives = self._names = self._index = None
         self._open = {}
         self.skipped = []
 
@@ -73,6 +74,23 @@ class Game:
                 raise ContainerError("The game's files could not be read")
             self._packages = found
         return self._packages
+
+    @property
+    def names(self):
+        """Package id -> asset path for the game's own files."""
+        if self._names is None:
+            self.packages
+            self._names = {}
+            for c in self._open.values():
+                self._names |= c.package_names()
+        return self._names
+
+    @property
+    def index(self):
+        if self._index is None:
+            from .check import CHARACTERS
+            self._index = packs.Index(self, set(CHARACTERS) - packs.SHARED)
+        return self._index
 
     def _find(self, pid):
         """(Entry, container, chunk indexes) of the copy of a package the game uses."""

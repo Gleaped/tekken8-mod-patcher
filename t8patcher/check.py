@@ -4,15 +4,23 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import package, slots
-from .iostore import PACKAGE, Container, ContainerError, OodleMissing
+from . import menu, package, packs, slots
+from .iostore import PACKAGE, Container, ContainerError, OodleMissing, load_order
 
 OK, NOTE, WARN, CRASH = range(4)
+FUTURE_SAFE = load_order("x_1000_P.utoc")  # far above the numbers game updates use
 LABELS = {OK: "No problem found", NOTE: "See notes", WARN: "May not work", CRASH: "Crash risk"}
 
 # Character codes used in the game's asset names.
-CHARACTERS = {"aml": "Jun", "cat": "Azucena", "cbr": "Lidia", "crw": "Zafina",
-              "kal": "Nina", "kgr": "Anna", "wkz": "Miary Zo",
+CHARACTERS = {"grf": "Paul", "pig": "Law", "pgn": "King", "cml": "Yoshimitsu", "snk": "Hwoarang",
+              "rat": "Xiaoyu", "ant": "Jin", "cht": "Bryan", "grl": "Kazuya", "bsn": "Steve",
+              "ccn": "Jack-8", "der": "Asuka", "swl": "Devil Jin", "klw": "Feng", "hms": "Lili",
+              "kmd": "Dragunov", "ghp": "Leo", "lzd": "Lars", "mnt": "Alisa", "ctr": "Claudio",
+              "hrs": "Shaheen", "kal": "Nina", "wlf": "Lee", "rbt": "Kuma", "ttr": "Panda",
+              "crw": "Zafina", "jly": "Leroy", "aml": "Jun", "zbr": "Reina", "cat": "Azucena",
+              "lon": "Victor", "bbn": "Raven", "dog": "Eddy", "cbr": "Lidia", "bee": "Heihachi",
+              "okm": "Clive", "kgr": "Anna", "tgr": "Fahkumram", "knk": "Armor King",
+              "wkz": "Miary Zo", "ker": "Kunimitsu", "usi": "Bob", "inu": "Roger",
               "cmn": "shared parts (any character)"}
 
 
@@ -28,6 +36,7 @@ class Report:
     path: Path
     findings: list = field(default_factory=list)
     characters: list = field(default_factory=list)
+    codes: list = field(default_factory=list)  # the same, as the game's codes
     slots: list = field(default_factory=list)  # (character code, slot)
     places: list = field(default_factory=list)  # the same, for people
     packages: int = 0
@@ -48,9 +57,14 @@ def shape(entry):
     return entry.exports, entry.bundles, len(entry.imports)
 
 
-def characters(names):
-    codes = {m[1].lower() for p in names for m in re.finditer(r"_CH_([a-z0-9]{3})_", p, re.I)}
-    return sorted(character(c) for c in codes)
+def characters(game, container, entries, names=None):
+    """Names of the playable characters a mod changes, for people."""
+    return sorted(character(c) for c in codes(game, container, entries, names))
+
+
+def codes(game, container, entries, names=None):
+    """Codes of the playable characters a mod changes."""
+    return [c for c in packs.codes(game, container, entries, names) if c in CHARACTERS]
 
 
 def character(code):
@@ -59,6 +73,19 @@ def character(code):
 
 def place(game, code, slot):
     return f"{character(code)}, {slots.label(game, code, slot)}"
+
+
+def saved_label(saved):
+    return f"saved costume {saved}" if saved else "the game's choice of costume"
+
+
+def screen(container, entries):
+    """What a mod made by this app puts on the continue screen, for people."""
+    try:
+        choice = menu.ours(entries) and menu.read(container.path)
+    except (ContainerError, OSError):
+        choice = None
+    return [f"continue screen ({character(choice.code)}, {saved_label(choice.saved)})"] if choice else []
 
 
 def find_slots(game, container, entries):
@@ -112,7 +139,8 @@ def check(game, path, others=None):
         report.add(CRASH, "This is not a Tekken 8 mod: it holds no assets in the game's format.")
         return report
     report.packages = len(entries)
-    report.characters = characters(names.values())
+    report.codes = codes(game, c, entries, names)
+    report.characters = sorted(map(character, report.codes)) or screen(c, entries)
     report.slots = find_slots(game, c, entries)
     report.places = [place(game, *s) for s in report.slots]
     label = lambda pid: short(names.get(pid, pid.hex()))
@@ -121,6 +149,10 @@ def check(game, path, others=None):
     _check_slots(game, c, entries, others or {}, report)
     _check_imports(game, entries, others or {}, label, report)
     _check_data(game, c, entries, label, report)
+    if report.level < WARN and c.order < FUTURE_SAFE and game.paks in path.parents \
+            and entries.keys() & game.packages.keys():
+        report.add(NOTE, "Works today, but a game update could give its files the same load "
+                         "order. Repair gives it a load number of its own.", fixable=True)
     return report
 
 
@@ -147,9 +179,15 @@ def _check_ties(game, c, entries, others, label, report):
                          "may be used.", fixable=True)
     game_files = {name for found in game.packages.values() for _, name, _ in found} \
         if hidden else ()
+    paths = {p.name: p for p in others}
     for name, assets in hidden.items():
-        own = name in game_files
-        report.add(WARN if own else NOTE, f"{name} loads later and replaces {_some(assets)}.", fixable=own)
+        if name in game_files:
+            report.add(WARN, f"{name} loads later and replaces {_some(assets)}.", fixable=True)
+        elif len(codes(game, *others[paths[name]])) > len(report.codes):
+            report.add(WARN, f"{name} is for more characters, but loads later and replaces "
+                             f"{_some(assets)}. Repair moves this mod above it.", fixable=True)
+        else:
+            report.add(NOTE, f"{name} loads later and replaces {_some(assets)}.")
 
 
 def _check_slots(game, c, entries, others, report):

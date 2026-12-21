@@ -11,12 +11,18 @@ from pathlib import Path
 from PIL import Image
 
 from . import game as game_mod
+from . import menu
 from . import slots as slot_mod
-from .check import find_slots, open_mods
+from .check import FUTURE_SAFE, codes, find_slots, open_mods
 from .iostore import PARTS, Container, load_order
 from .pictures import Pictures
 
 FIRST_NUMBER = 1000
+
+
+def _list(names, limit=4):
+    more = len(names) - limit
+    return ", ".join(names[:limit]) + (f" and {more} more" if more > 0 else "")
 
 
 class ManageError(Exception):
@@ -102,7 +108,7 @@ class Manager:
             raise ManageError("Nothing to undo")
         last = history[-1]
         moves = [(Path(a), Path(b)) for a, b in last["moves"]]
-        if last["kind"] == "install":
+        if last["kind"] == "install" and "added" not in last:  # made by an older version
             shelf = self._shelf()
             back = [(b, shelf / b.name) for _, b in moves]
         else:
@@ -121,9 +127,9 @@ class Manager:
     def _taken(self):
         return {load_order(p.name) for p in self.game.installed()}
 
-    def _bounds(self, path, in_place):
-        """Load orders the mod must stay above and below."""
-        mods = open_mods({path, *self.game.installed()})
+    def _bounds(self, path, in_place, leaving=()):
+        """Load orders the mod must stay above and below. Mods in `leaving` do not count."""
+        mods = open_mods({path, *self.game.installed()} - set(leaving))
         if path not in mods:
             return 0, None
         me, mine = mods.pop(path)
@@ -138,13 +144,62 @@ class Manager:
         return max(orders, default=0), ceiling
 
     def fix(self, path):
-        """Give an installed mod its own load number. Contents are not changed."""
-        self._guard()
+        """Give an installed mod its own load number. Contents are not changed.
+
+        Returns its new path. Other mods may move too, see repair().
+        """
         path = Path(path)
-        n = pick_number(*self._bounds(path, True), self._taken())
-        target = numbered(path.stem, n)
-        self._do("fix", [(p, p.with_name(target + p.suffix)) for p in parts(path)])
-        return path.with_name(target + path.suffix)
+        return self.repair([path]).get(path, path)
+
+    def repair(self, paths):
+        """Give installed mods load numbers that are safe now and after game updates.
+
+        Mods that change the same assets are put in order: a mod made for fewer
+        characters loads after a pack for many, otherwise the current order is kept.
+        Returns {old path: new path} for every mod that moved.
+        """
+        self._guard()
+        plan = self.plan(paths)
+        if not plan:
+            raise ManageError("Nothing needs repair")
+        self._do("repair", [(p, p.with_name(stem + p.suffix)) for path, stem in plan.items()
+                            for p in parts(path)])
+        return {path: path.with_name(stem + path.suffix) for path, stem in plan.items()}
+
+    def plan(self, paths, new=()):
+        """{path: new stem} for the mods that settle() would move.
+
+        `paths` are installed mods to repair, `new` are mods about to be installed.
+        """
+        start, new = {Path(p) for p in (*paths, *new)}, [Path(p) for p in new]
+        mods = open_mods({*self.game.installed(), *new})
+        breadth = {p: len(codes(self.game, c, e)) for p, (c, e) in mods.items()}
+        key = lambda p: (-breadth[p], p in new, load_order(p.name), p.name.lower())
+        order = {p: load_order(p.name) for p in mods}
+        unread = {load_order(p.name) for p in self.game.installed() if p not in mods}
+        done, moved = [], {}
+        for path in sorted(mods, key=key):
+            entries = mods[path][1]
+            game = [o for pid in entries for o, _, _ in self.game.packages.get(pid, ())]
+            below = [q for q in done if mods[q][1].keys() & entries.keys()]
+            floor = max(game + [order[q] for q in below], default=0)
+            taken = unread | {order[q] for q in mods if q != path}
+            need = order[path] <= floor or order[path] in taken
+            if path in start:
+                need |= bool(game) and order[path] < FUTURE_SAFE or path in new and order[path] <= 103
+            else:
+                need &= any(q in start or q in moved for q in below)
+            if need:
+                above = [order[q] for q in mods if q not in done and q != path and q not in start
+                         and mods[q][1].keys() & entries.keys()]
+                try:  # below the mods that load later, so they need not move
+                    n = pick_number(floor, min(above, default=None), taken)
+                except ManageError:
+                    n = pick_number(floor, None, taken)
+                order[path] = load_order(f"x_{n}_P.utoc")
+                moved[path] = numbered(path.stem, n)
+            done.append(path)
+        return moved
 
     def _to_slot(self, path, target, folder):
         """A copy of the mod in another costume slot, or the mod itself if it is there."""
@@ -183,6 +238,34 @@ class Manager:
                      [(p, path.with_name(stem + p.suffix)) for p in parts(new)])
         return path.with_name(stem + ".utoc")
 
+    def screens(self):
+        """Installed mods that only change the continue screen."""
+        return [p for p, (_, entries) in open_mods(self.game.installed()).items() if menu.ours(entries)]
+
+    def set_screen(self, choice):
+        """Put a character on the continue screen, in place of any earlier choice.
+
+        Returns the new mod's path, or None when the game's own screen is back.
+        """
+        self._guard()
+        old = self.screens()
+        shelf = self._shelf()
+        pairs = [(p, shelf / p.name) for path in old for p in parts(path)]
+        if choice == menu.Choice(menu.STOCK):
+            if not old:
+                raise ManageError("The game's own continue screen is already in use")
+            self._do("continue screen change", pairs)
+            return None
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                new = menu.build(self.game, choice, Path(tmp) / "Continue_Screen_P.utoc")
+            except menu.MenuError as e:
+                raise ManageError(str(e)) from e
+            stem = numbered(new.stem, pick_number(self._bounds(new, False, old)[0], None, self._taken()))
+            self._do("continue screen change", pairs,
+                     [(p, self.game.mods / (stem + p.suffix)) for p in parts(new)])
+        return self.game.mods / (stem + ".utoc")
+
     def install(self, paths, targets=None, pictures=None):
         """Copy containers into ~mods, each with a load number of its own.
 
@@ -207,27 +290,59 @@ class Manager:
                 ready.append(new)
             return self._install(ready)
 
+    def preview(self, paths):
+        """{path: [lines]} on how mods about to be installed sit among the installed ones."""
+        paths = [Path(p) for p in paths if Path(p).suffix.lower() == ".utoc"]
+        plan = self.plan((), paths)
+        mods = open_mods({*self.game.installed(), *paths})
+        order = {p: load_order(plan.get(p, p.stem) + ".utoc") for p in mods}
+        out = {}
+        for path in paths:
+            if path not in mods:
+                continue
+            mine, lines = mods[path][1], []
+            overlap = [q for q in mods if q != path and mods[q][1].keys() & mine.keys()]
+            later = sorted(q.name for q in overlap if order[q] > order[path] and q not in plan)
+            moved = sorted(q.name for q in overlap if order[q] > order[path] and q in plan
+                           and q not in paths)
+            if later:
+                lines.append(f"Loads before {_list(later)}, which keep their changes where they overlap.")
+            if moved:
+                lines.append(f"{_list(moved)} get a new load number, so they still load after it.")
+            if path in plan and path.stem != plan[path]:
+                lines.append(f"Installs as {plan[path]}, a load number safe from game updates.")
+            out[path] = lines
+        return out
+
     def _install(self, paths):
-        done = []
         for path in paths:
             if path.suffix.lower() == ".utoc" and not Container(path).entries():
                 raise ManageError(f"{path.name} is not a Tekken 8 mod")
-        for path in paths:
-            files = parts(path)
-            name = path.stem
-            floor, _ = self._bounds(path, False)
-            if load_order(path.name) <= floor or load_order(path.name) in self._taken() \
-                    or load_order(path.name) <= load_order("x_0_P.utoc"):
-                name = numbered(name, pick_number(floor, None, self._taken()))
-            with tempfile.TemporaryDirectory() as tmp:
-                pairs = []
-                for p in files:
-                    copy = Path(tmp) / p.name
+        plan = self.plan((), [p for p in paths if p.suffix.lower() == ".utoc"])
+        taken = self._taken() | {load_order(n + ".utoc") for n in plan.values()}
+        names = []
+        for p in paths:
+            if p in plan:
+                names.append(plan[p])
+            elif p.suffix.lower() != ".utoc" and load_order(p.name) <= 103:  # contents unknown
+                names.append(numbered(p.stem, pick_number(103, None, taken)))
+                taken.add(load_order(names[-1] + ".utoc"))
+            else:
+                names.append(p.stem)
+        if len({n.lower() for n in names}) < len(names):
+            raise ManageError("Two of the mods have the same file name")
+        moves = [(p, p.with_name(stem + p.suffix)) for path, stem in plan.items()
+                 if path not in paths for p in parts(path)]
+        with tempfile.TemporaryDirectory() as tmp:
+            added = []
+            for i, path in enumerate(paths):
+                for p in parts(path):
+                    copy = Path(tmp) / str(i) / p.name
+                    copy.parent.mkdir(exist_ok=True)
                     shutil.copyfile(p, copy)
-                    pairs.append((copy, self.game.mods / (name + p.suffix.lower())))
-                self._do("install", pairs)
-            done.append(self.game.mods / (name + path.suffix.lower()))
-        return done
+                    added.append((copy, self.game.mods / (names[i] + p.suffix.lower())))
+            self._do("install", moves, added)
+        return [self.game.mods / (n + p.suffix.lower()) for n, p in zip(names, paths)]
 
     def remove(self, path):
         """Move a mod out of the game folder. undo() brings it back."""

@@ -151,10 +151,12 @@ class ManageTest(Case):
 
     def test_fix_stays_below_a_mod_that_already_wins(self):
         p = self.mod()
-        self.mod("Patch_1000_P")
-        with self.assertRaises(ManageError):
-            self.manager.fix(p)
-        self.assertTrue(p.exists())
+        patch = self.mod("Patch_1000_P")
+        moved = self.manager.repair([p])
+        self.assertEqual({a.name: b.name for a, b in moved.items()},
+                         {"Old_P.utoc": "Old_1001_P.utoc", "Patch_1000_P.utoc": "Patch_1002_P.utoc"})
+        self.manager.undo()
+        self.assertTrue(p.exists() and patch.exists())
         self.assertEqual(pick_number(103, load_order("x_8002_P"), set()), 1000)
 
     def test_install_goes_above_older_mods(self):
