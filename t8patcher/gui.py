@@ -82,6 +82,22 @@ def make_tree(parent, **kw):
     tree.dots = {level: dot(colour) for level, colour in COLOURS.items()}
     for level, colour in COLOURS.items():
         tree.tag_configure(str(level), image=tree.dots[level])
+    tree.tag_configure("hover", background="#18181c")
+    tree.hovered = ""
+
+    def hover(event):
+        row = tree.identify_row(event.y) if event else ""
+        row = "" if row in tree.selection() else row
+        if row != tree.hovered:
+            if tree.hovered and tree.exists(tree.hovered):
+                tree.item(tree.hovered, tags=[t for t in tree.item(tree.hovered, "tags") if t != "hover"])
+            if row:
+                tree.item(row, tags=[*tree.item(row, "tags"), "hover"])
+            tree.hovered = row
+
+    tree.bind("<Motion>", hover)
+    tree.bind("<Leave>", lambda _: hover(None))
+    tree.bind("<<TreeviewSelect>>", lambda _: hover(None), add=True)
     bar = theme.scrollbar(frame, command=tree.yview)
     tree.configure(yscrollcommand=bar.set)
     bar.pack(side="right", fill="y", pady=(36, 6))
@@ -91,6 +107,7 @@ def make_tree(parent, **kw):
 
 def fill(tree, reports):
     tree.delete(*tree.get_children())
+    tree.hovered = ""
     for r in reports:
         tree.insert("", "end", iid=str(r.path), text=r.path.stem, tags=(str(r.level),),
                     values=(LABELS[r.level], who(r)))
@@ -192,6 +209,7 @@ def dialog_buttons(parent, ok_text, ok, cancel):
 
 def place_over(window, app):
     """Centre a dialog over the main window."""
+    theme.dark_title(window)
     window.update_idletasks()
     x = app.winfo_rootx() + (app.winfo_width() - window.winfo_reqwidth()) // 2
     y = app.winfo_rooty() + (app.winfo_height() - window.winfo_reqheight()) // 3
@@ -204,6 +222,7 @@ class App(tk.Tk):
         self.title("Tekken 8 Mod Patcher")
         theme.apply(self)
         theme.set_icon(self)
+        theme.dark_title(self)
         self.geometry("1240x800")
         self.minsize(1060, 680)
         self.reports, self.manager, self.screen_name = {}, None, None
@@ -238,11 +257,13 @@ class App(tk.Tk):
              ("Picture…", self.choose_picture, "TButton")),
             (("Remove", self.remove, "TButton"), ("Undo", self.undo, "TButton")),
         )
+        self.named = {}
         for group in groups:
             for label, command, style in group:
                 b = ttk.Button(bar, text=label, command=command, style=style)
                 b.pack(side="left", padx=(0, 8))
                 self.buttons.append(b)
+                self.named[label.rstrip("…")] = b
             ttk.Frame(bar, width=16).pack(side="left")
         b = ttk.Button(bar, text="Check again", command=self.refresh, style="Ghost.TButton")
         b.pack(side="right")
@@ -260,9 +281,25 @@ class App(tk.Tk):
         main.pack(side="left", fill="both", expand=True)
         self.text = theme.text_box(main, height=6)
         self.text.pack(side="bottom", fill="x", pady=(16, 0))
+        self.search = tk.StringVar()
+        self.search.trace_add("write", lambda *_: self.show_list())
+        find = ttk.Entry(main, textvariable=self.search, style="Search.TEntry", font=theme.BODY_FONT)
+        find.pack(fill="x", pady=(0, 10))
+        glass = theme.search_icon()
+        icon = ttk.Label(main, image=glass, style="Hint.TLabel")
+        icon.image = glass
+        icon.place(in_=find, x=12, rely=0.5, anchor="w")
+        hint = ttk.Label(main, text="Filter by mod or character", style="Hint.TLabel")
+        hint.place(in_=find, x=34, rely=0.5, anchor="w")
+        for w in (icon, hint):
+            w.bind("<Button-1>", lambda _: find.focus_set())
+        self.search.trace_add("write", lambda *_: hint.place_forget() if self.search.get()
+                              else hint.place(in_=find, x=34, rely=0.5, anchor="w"))
+        self.bind("<Control-f>", lambda _: (find.focus_set(), find.select_range(0, "end")))
+        find.bind("<Escape>", lambda _: (self.search.set(""), self.tree.focus_set()))
         frame, self.tree = make_tree(main)
         frame.pack(fill="both", expand=True)
-        self.tree.bind("<<TreeviewSelect>>", self.on_select)
+        self.tree.bind("<<TreeviewSelect>>", self.on_select, add=True)
         self.tree.bind("<Delete>", lambda _: self.remove())
         self.bind("<F5>", lambda _: self.refresh())
         self.bind("<Control-z>", lambda _: self.undo())
@@ -297,10 +334,28 @@ class App(tk.Tk):
     # background work ---------------------------------------------------
 
     def busy(self, on):
+        self.working = on
         for b in self.buttons:
             b["state"] = "disabled" if on else "normal"
         self.videos.enable(not on)
         self["cursor"] = "watch" if on else ""
+        if not on:
+            self.update_buttons()
+
+    def update_buttons(self):
+        """Grey out what cannot be used right now."""
+        if getattr(self, "working", False):
+            return
+        picked = self.tree.selection()
+        one = len(picked) == 1
+        wanted = {
+            "Repair": any(r.fixable for r in self.reports.values()),
+            "Change slot": one and can_move(self.reports[picked[0]]),
+            "Picture": one, "Remove": bool(picked),
+            "Undo": bool(self.manager) and bool(self.manager.history()),
+        }
+        for name, ok in wanted.items():
+            self.named[name]["state"] = "normal" if ok else "disabled"
 
     def run_job(self, message, job, then):
         """Run job() on a thread, then then(result) on the window's thread."""
@@ -352,13 +407,25 @@ class App(tk.Tk):
 
     def show(self, reports):
         self.reports = {str(r.path): r for r in reports}
-        fill(self.tree, reports)
+        self.show_list()
         self.show_summary(reports)
         self.preview.clear()
         self.show_videos()
         self.screen_note["text"] = self.screen_name or ("Needs the Oodle library" if not has_oodle() else "")
         self.write("Select a mod to see what was found." if reports else
                    "No mods installed yet. Choose Install mod to add one.")
+
+    def show_list(self):
+        words = self.search.get().lower().split()
+        shown = [r for r in self.reports.values()
+                 if all(w in (r.path.stem + " " + who(r)).lower() for w in words)]
+        kept = self.tree.selection()
+        fill(self.tree, shown)
+        kept = [k for k in kept if self.tree.exists(k)]
+        if kept:
+            self.tree.selection_set(kept)
+            self.tree.see(kept[0])
+        self.update_buttons()
 
     def show_summary(self, reports):
         for w in self.summary.winfo_children():
@@ -388,6 +455,7 @@ class App(tk.Tk):
 
     def on_select(self, _=None):
         picked = self.tree.selection()
+        self.update_buttons()
         if picked:
             pieces = []
             for n, p in enumerate(picked):
@@ -661,7 +729,7 @@ class Picker(tk.Toplevel):
         frame, self.tree = make_tree(middle, selectmode="extended")
         frame.pack(fill="both", expand=True)
         fill(self.tree, reports)
-        self.tree.bind("<<TreeviewSelect>>", self.on_select)
+        self.tree.bind("<<TreeviewSelect>>", self.on_select, add=True)
         if len(reports) == 1:
             self.tree.selection_set(str(reports[0].path))
         self.protocol("WM_DELETE_WINDOW", self.close)

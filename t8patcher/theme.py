@@ -55,7 +55,7 @@ def _rounded(fill, size=(24, 32), radius=8, outline=None):
     return ImageTk.PhotoImage(im.resize(size, Image.LANCZOS))
 
 
-def _button_style(s, root, name, faces, fg, disabled_fg=FAINT):
+def _button_style(s, root, name, faces, fg, disabled_fg=FAINT, under=BG):
     images = {state: _rounded(*face) for state, face in faces.items()}
     root._theme_images += images.values()
     element = name.replace(".", "_") + ".face"
@@ -64,8 +64,10 @@ def _button_style(s, root, name, faces, fg, disabled_fg=FAINT):
                      ("active", images["active"]), border=8, sticky="nsew")
     s.layout(name, [(element, {"sticky": "nsew", "children": [
         ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
-    s.configure(name, foreground=fg, padding=(14, 4), font=BUTTON_FONT, anchor="center", width=-4)
-    s.map(name, foreground=[("disabled", disabled_fg)])
+    s.configure(name, foreground=fg, background=under, padding=(14, 4), font=BUTTON_FONT,
+                anchor="center", width=-4)
+    s.map(name, foreground=[("disabled", disabled_fg)],
+          background=[(state, under) for state in ("disabled", "pressed", "active")])
 
 
 def apply(root):
@@ -103,6 +105,7 @@ def apply(root):
     s.configure("Section.TLabel", foreground=MUTED, font=LABEL_FONT)
     s.configure("CardSection.TLabel", background=SURFACE, foreground=MUTED, font=LABEL_FONT)
     s.configure("Warning.TLabel", foreground=CAUTION)
+    s.configure("Hint.TLabel", background=SURFACE, foreground=FAINT, font=SMALL_FONT)
 
     _button_style(s, root, "TButton", {
         "normal": (ELEVATED, (24, 32), 8, LINE), "active": ("#25252b", (24, 32), 8, "#33333a"),
@@ -116,11 +119,12 @@ def apply(root):
     s.map("Ghost.TButton", foreground=[("disabled", FAINT), ("active", TEXT)])
     _button_style(s, root, "Card.TButton", {
         "normal": ("#1d1d22", (24, 32), 8, LINE), "active": ("#27272d", (24, 32), 8, "#36363d"),
-        "pressed": ("#18181c", (24, 32), 8, LINE), "disabled": (SURFACE, (24, 32), 8, "#1e1e23")}, TEXT)
+        "pressed": ("#18181c", (24, 32), 8, LINE), "disabled": (SURFACE, (24, 32), 8, "#1e1e23")}, TEXT, under=SURFACE)
 
     s.configure("Treeview", background=SURFACE, fieldbackground=SURFACE, foreground=TEXT,
                 rowheight=34, borderwidth=0, relief="flat", font=BODY_FONT)
     s.map("Treeview", background=[("selected", SELECT)], foreground=[("selected", TEXT)])
+    root.hover_bg = "#18181c"
     s.configure("Treeview.Heading", background=SURFACE, foreground=FAINT, relief="flat",
                 padding=(10, 10, 10, 8), borderwidth=0, font=LABEL_FONT)
     s.map("Treeview.Heading", background=[("active", SURFACE)], foreground=[("active", MUTED)])
@@ -141,6 +145,10 @@ def apply(root):
                 lightcolor=ELEVATED, darkcolor=ELEVATED, arrowcolor=MUTED, gripcount=0)
 
     s.configure("TEntry", fieldbackground=SURFACE, foreground=TEXT, padding=8)
+    s.configure("Search.TEntry", fieldbackground=SURFACE, background=SURFACE, foreground=TEXT,
+                bordercolor=SURFACE, lightcolor=SURFACE, darkcolor=SURFACE, padding=(32, 7, 10, 7))
+    s.map("Search.TEntry", bordercolor=[("focus", "#3a3a42")], lightcolor=[("focus", "#3a3a42")],
+          darkcolor=[("focus", "#3a3a42")])
     s.configure("TCombobox", fieldbackground=ELEVATED, background=ELEVATED, foreground=TEXT,
                 arrowcolor=MUTED, padding=(10, 7), bordercolor=LINE, lightcolor=ELEVATED,
                 darkcolor=ELEVATED, arrowsize=12)
@@ -326,6 +334,36 @@ def icon_image(size=256, tile=True):
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, s - 1, s - 1), radius=r, fill=255)
         im.putalpha(ImageChops.multiply(im.getchannel("A"), mask))
     return im.resize((size, size), Image.LANCZOS)
+
+
+def search_icon(size=14, colour=FAINT):
+    """A small magnifying glass, drawn smooth."""
+    from PIL import Image, ImageDraw, ImageTk
+    k = 4
+    s = size * k
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse((1.0 * k, 1.0 * k, 10 * k, 10 * k), outline=colour, width=int(1.6 * k))
+    d.line((8.6 * k, 8.6 * k, 12.8 * k, 12.8 * k), fill=colour, width=int(1.8 * k))
+    return ImageTk.PhotoImage(im.resize((size, size), Image.LANCZOS))
+
+
+def dark_title(window):
+    """Give a window a dark Windows title bar in the app's own colour."""
+    import ctypes
+    import sys
+    if sys.platform != "win32":
+        return
+    window.update_idletasks()
+    try:
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
+        set_attr = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        bgr = lambda c: int(c[5:7] + c[3:5] + c[1:3], 16)
+        for attr, value in ((20, 1), (35, bgr(BG)), (36, bgr(TEXT)), (34, bgr(BG))):
+            v = ctypes.c_int(value)
+            set_attr(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v))
+    except (AttributeError, OSError):
+        pass  # older Windows keeps its own title bar
 
 
 def set_icon(root):
