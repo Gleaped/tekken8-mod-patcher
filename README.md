@@ -9,7 +9,8 @@ character.
 Run `Tekken8ModPatcher.exe`. The game folder is found through Steam.
 
 - **Check** runs when the app opens, and again with **Check again** or F5. Select a mod to see
-  what was found. Type in the filter field (Ctrl+F) to narrow the list by mod or character.
+  what was found. Type in the filter field (Ctrl+F) to narrow the list by mod or character,
+  and click a column heading to sort by it.
 - **Repair** fixes every problem marked "Repair can fix this", in the selected mods or, with
   nothing selected, in all of them.
 - **Install mod…** (Ctrl+O) opens `.zip`, `.rar`, `.7z`, `.utoc` and `.pak` files (`.rar` and
