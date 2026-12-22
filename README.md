@@ -22,6 +22,8 @@ Run `Tekken8ModPatcher.exe`. The game folder is found through Steam.
 - **Picture…** sets the preview picture of a mod.
 - **Remove** (Delete) moves a mod out of the game after asking. **Undo** (Ctrl+Z) reverses the
   last change, as many times as you like.
+- **Remove all…** backs up every mod in `~mods` and `LogicMods` and takes it out of the game, and
+  puts the game's own start screen picture back. One Undo returns all of it.
 - Under **Game**, **Continue screen** shows who is on the screen before the main menu, and
   **Change…** chooses the character and what they wear there. The **Skip opening videos**
   switch makes the game start on the continue screen; switch it off to get the videos back.
@@ -52,6 +54,7 @@ t8patcher screen Roger               bring the game's own back
 t8patcher videos skip                start the game on the continue screen
 t8patcher videos play                play the opening videos again
 t8patcher remove name
+t8patcher clear                      back up and remove every mod, restore the start screen
 t8patcher undo
 ```
 
@@ -124,6 +127,19 @@ the game plays them as normal videos that end at once. The originals are kept, a
 **Skip opening videos** off, or Undo, puts them back.
 
 A game update or a Steam file check restores the original videos. Switch it on again afterwards.
+
+## Remove all and the start screen
+
+The game shows `Polaris/Content/Splash/Splash.bmp` while it starts. Wallpaper Studio's Tekken 8
+add-on replaces that picture after every sync, and at every launch through a Steam launch option.
+**Remove all** sets the shown picture aside and copies back the original the add-on kept in its
+`backups` folder. It also switches the add-on off, empties its picture list, sets aside the picture
+it prepared for the next launch and, if Steam is closed, clears the TEKKEN 8 launch option. When Steam
+is open the launch option stays, because Steam rewrites its settings when it closes; clear it in
+Steam's game properties. Everything is kept in a dated folder under `.tekken8-mod-patcher/backups`,
+and Undo puts it back.
+
+The opening videos setting and tools outside the mod folders, such as OpenDojo, are left alone.
 
 ## Oodle library
 

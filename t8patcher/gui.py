@@ -8,7 +8,7 @@ from tkinter import filedialog, ttk
 
 from PIL import Image, ImageDraw, ImageTk
 
-from . import menu, slots, theme
+from . import menu, slots, startscreen, theme
 from .check import CRASH, LABELS, NOTE, OK, WARN, character, check, open_mods, saved_label
 from .game import Game, find_game
 from .iostore import ContainerError, has_oodle
@@ -296,7 +296,8 @@ class App(tk.Tk):
              ("From folder…", self.install_folder, "TButton")),
             (("Repair", self.fix, "TButton"), ("Change slot…", self.change_slot, "TButton"),
              ("Picture…", self.choose_picture, "TButton")),
-            (("Remove", self.remove, "TButton"), ("Undo", self.undo, "TButton")),
+            (("Remove", self.remove, "TButton"), ("Remove all…", self.clear, "TButton"),
+             ("Undo", self.undo, "TButton")),
         )
         self.named = {}
         for group in groups:
@@ -395,7 +396,7 @@ class App(tk.Tk):
         wanted = {
             "Repair": any(r.fixable for r in self.reports.values()),
             "Change slot": one and can_move(self.reports[picked[0]]),
-            "Picture": one, "Remove": bool(picked),
+            "Picture": one, "Remove": bool(picked), "Remove all": bool(self.manager),
             "Undo": bool(self.manager) and bool(self.manager.history()),
         }
         for name, ok in wanted.items():
@@ -599,6 +600,36 @@ class App(tk.Tk):
         many = f"{len(paths)} mods" if len(paths) > 1 else "this mod"
         if ask(self, f"Remove {many}?", names + f"\n\nUndo can put {'them' if len(paths) > 1 else 'it'} back.", "Remove", kicker="Remove"):
             self.change("Removing…", lambda: [self.manager.remove(p) for p in paths], "Removed.")
+
+    def clear(self):
+        if not self.manager:
+            return
+        found = startscreen.look(self.manager.game.folder)
+        count = len(self.reports)
+        lines = [f"Every mod ({count}) is moved to a backup folder." if count else "No mods are installed."]
+        if found.original:
+            lines.append("The game's own start screen picture goes back.")
+        if found.addons:
+            lines.append("Wallpaper Studio's Tekken 8 add-on is switched off.")
+        if found.launch:
+            lines.append("Steam is open, so its launch option stays, but it will find no picture to use. "
+                         "Clear the TEKKEN 8 launch options in Steam to remove it."
+                         if found.steam_running else
+                         "The Steam launch option that changes the start screen is cleared.")
+        if not count and not found.changed:
+            tell(self, "Nothing to remove", "No mods are installed and the start screen is the game's own.")
+            return
+        lines.append("The opening videos setting and tools such as OpenDojo stay as they are.")
+        if not ask(self, "Back up and remove all mods?", "\n".join(lines) + "\n\nUndo puts it all back.",
+                   "Remove all", kicker="Remove all"):
+            return
+
+        def done(result):
+            self.show(result[1])
+            left = "   Clear the launch options in Steam too." if result[0]["launch_left"] else ""
+            self.say("All mods removed and backed up." + left + "   Ctrl+Z undoes it.", 10)
+
+        self.run_job("Backing up and removing all mods…", lambda: (self.manager.clear(found), self.scan()), done)
 
     def show_videos(self):
         try:

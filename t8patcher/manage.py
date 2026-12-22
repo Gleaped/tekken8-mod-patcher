@@ -15,6 +15,7 @@ from . import game as game_mod
 from . import menu
 from . import movies
 from . import slots as slot_mod
+from . import startscreen
 from .check import FUTURE_SAFE, codes, find_slots, open_mods
 from .iostore import PARTS, Container, load_order
 from .pictures import Pictures
@@ -96,8 +97,8 @@ class Manager:
                                       "moves": [[str(a), str(b)] for a, b in pairs],
                                       "added": [str(b) for _, b in added]}])
 
-    def _shelf(self):
-        base = self.state / "removed" / time.strftime("%Y%m%d-%H%M%S")
+    def _shelf(self, kind="removed"):
+        base = self.state / kind / time.strftime("%Y%m%d-%H%M%S")
         folder, n = base, 1
         while folder.exists():
             n += 1
@@ -441,6 +442,46 @@ class Manager:
         self._guard()
         shelf = self._shelf()
         self._do("remove", [(p, shelf / p.name) for p in parts(path)])
+
+    def clear(self, found=None):
+        """Set every mod aside in one backup, put the game's own start screen picture back and
+        turn off the tools that replace it. undo() reverses all of it."""
+        self._guard()
+        found = found or startscreen.look(self.game.folder)
+        shelf = self._shelf("backups")
+        mods = len(self.game.installed())
+        out = []
+        for d in game_mod.MOD_DIRS:
+            root = self.game.paks / d
+            if root.is_dir():
+                out += [(p, shelf / d / p.relative_to(root)) for p in sorted(root.rglob("*")) if p.is_file()]
+        left = [] if not found.steam_running else list(found.launch)
+        with tempfile.TemporaryDirectory(dir=self.state if self.state.is_dir() else None) as tmp:
+            into = []
+
+            def replace(path, name, data):
+                new = Path(tmp) / f"{len(into)}-{path.name}"
+                new.write_bytes(data)
+                out.append((path, shelf / name))
+                into.append((new, path))
+
+            if found.original:
+                replace(found.splash, "Splash.bmp", found.original.read_bytes())
+            for i, manifest in enumerate(found.addons):
+                text = startscreen.without_addon(manifest.read_text("utf-8"))
+                replace(manifest, f"addon-{i + 1}/{manifest.name}", text.encode("utf-8"))
+            for i, pictures in enumerate(found.lists):
+                replace(pictures, f"addon-{i + 1}/{pictures.name}", b"")
+            for i, ready in enumerate(found.waiting):
+                out.append((ready, shelf / f"waiting-{i + 1}" / ready.name))
+            for i, config in enumerate([] if found.steam_running else found.launch):
+                text = startscreen.without_launch(config.read_bytes().decode("utf-8"))
+                replace(config, f"steam-{i + 1}/{config.name}", text.encode("utf-8"))
+            if not out:
+                raise ManageError("No mods are installed and the start screen is the game's own")
+            self._swap("remove all mods", out, into)
+        return {"mods": mods, "picture": bool(found.original), "addons": len(found.addons),
+                "launch": len(found.launch) - len(left), "launch_left": len(left), "backup": shelf}
 
 
 # archives --------------------------------------------------------------

@@ -78,6 +78,7 @@ def main(argv=None):
     p = sub.add_parser("remove", help="move an installed mod out of the game")
     p.add_argument("name")
     sub.add_parser("undo", help="reverse the last change")
+    sub.add_parser("clear", help="back up and remove every mod, and put the game's own start screen back")
     p = sub.add_parser("videos", help="skip the opening videos, or play them again")
     p.add_argument("choice", choices=("skip", "play", "status"))
     args = ap.parse_args(argv)
@@ -169,6 +170,9 @@ def command(args):
         path = find_installed(game, args.name)
         manager.remove(path)
         print(f"Removed {path.name}. Use undo to bring it back.")
+    elif args.cmd == "clear":
+        for line in cleared(manager.clear()):
+            print(line)
     elif args.cmd == "undo":
         print(manager.undo())
     elif args.cmd == "videos":
@@ -179,6 +183,22 @@ def command(args):
         print("The opening videos are skipped." if manager.skipping_videos()
               else "The opening videos play.")
     return 0
+
+
+def cleared(done):
+    """What Manager.clear() did, in words."""
+    lines = [f"Backed up and removed {done['mods']} mod{'s' * (done['mods'] != 1)}."]
+    if done["picture"]:
+        lines.append("The game's own start screen picture is back.")
+    if done["addons"]:
+        lines.append("Wallpaper Studio's Tekken 8 add-on is switched off.")
+    if done["launch"]:
+        lines.append("The Steam launch option that changed the start screen is cleared.")
+    if done["launch_left"]:
+        lines.append("Steam is open, so its launch option is left as it is. A launch now keeps the "
+                     "game's picture, but to remove the option, clear the TEKKEN 8 launch options in Steam.")
+    lines.append(f"Backup: {done['backup']}. Use undo to put it all back.")
+    return lines
 
 
 if __name__ == "__main__":
