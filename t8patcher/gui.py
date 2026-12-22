@@ -395,6 +395,9 @@ class App(tk.Tk):
 
     def run_job(self, message, job, then):
         """Run job() on a thread, then then(result) on the window's thread."""
+        if getattr(self, "_say", None):
+            self.after_cancel(self._say)
+            self._say = None
         self.status["text"] = message
         self.busy(True)
 
@@ -486,9 +489,21 @@ class App(tk.Tk):
             ttk.Label(self.summary, image=image, text=text, compound="left",
                       style="Small.TLabel").pack(side="left", padx=(0, 18))
 
-    def change(self, message, job):
-        """Run a change, then check everything again."""
-        self.run_job(message, lambda: (job(), self.scan()), lambda r: self.show(r[1]))
+    def change(self, message, job, done=None):
+        """Run a change, then check everything again and say what happened."""
+        def then(result):
+            self.show(result[1])
+            if done:
+                self.say(done + ("" if done == "Undone." else "   Ctrl+Z undoes it."))
+
+        self.run_job(message, lambda: (job(), self.scan()), then)
+
+    def say(self, text, seconds=6):
+        """A short note in the footer that clears itself."""
+        self.status["text"] = text
+        if getattr(self, "_say", None):
+            self.after_cancel(self._say)
+        self._say = self.after(seconds * 1000, lambda: self.status.configure(text=""))
 
     # buttons -----------------------------------------------------------
 
@@ -509,7 +524,7 @@ class App(tk.Tk):
     def one(self):
         picked = self.tree.selection()
         if len(picked) != 1:
-            self.status["text"] = "Select one mod first."
+            self.say("Select one mod first.")
             return None
         return self.reports[picked[0]]
 
@@ -529,16 +544,16 @@ class App(tk.Tk):
         """Repair the selected mods, or every mod if none is selected."""
         paths = [p for p in self.tree.selection() or self.reports if self.reports[p].fixable]
         if not paths:
-            self.status["text"] = "Nothing here needs a repair."
+            self.say("Nothing here needs a repair.")
             return
-        self.change("Repairing…", lambda: self.manager.repair(paths))
+        self.change("Repairing…", lambda: self.manager.repair(paths), "Repaired.")
 
     def change_slot(self):
         report = self.one()
         if report and can_move(report):
             SlotDialog(self, report)
         elif report:
-            self.status["text"] = NO_OODLE if not has_oodle() else "This mod is not tied to one costume slot."
+            self.say(NO_OODLE if not has_oodle() else "This mod is not tied to one costume slot.")
 
     def choose_picture(self):
         report = self.one()
@@ -553,7 +568,7 @@ class App(tk.Tk):
 
     def change_screen(self):
         if not has_oodle():
-            self.status["text"] = NO_OODLE
+            self.say(NO_OODLE)
         elif self.manager:
             ScreenDialog(self)
 
@@ -564,7 +579,7 @@ class App(tk.Tk):
         names = "\n".join(Path(p).stem for p in paths[:8]) + ("\n…" if len(paths) > 8 else "")
         many = f"{len(paths)} mods" if len(paths) > 1 else "this mod"
         if ask(self, f"Remove {many}?", names + f"\n\nUndo can put {'them' if len(paths) > 1 else 'it'} back.", "Remove", kicker="Remove"):
-            self.change("Removing…", lambda: [self.manager.remove(p) for p in paths])
+            self.change("Removing…", lambda: [self.manager.remove(p) for p in paths], "Removed.")
 
     def show_videos(self):
         try:
@@ -582,7 +597,7 @@ class App(tk.Tk):
                          lambda _: self.show_videos())
 
     def undo(self):
-        self.change("Undoing…", lambda: self.manager.undo())
+        self.change("Undoing…", lambda: self.manager.undo(), "Undone.")
 
     def install_file(self):
         path = filedialog.askopenfilename(
@@ -663,7 +678,7 @@ class SlotDialog(tk.Toplevel):
         same = target == self.report.slots[0][1]
         self.destroy()
         if not same:
-            app.change("Changing slot…", lambda: app.manager.change_slot(path, target))
+            app.change("Changing slot…", lambda: app.manager.change_slot(path, target), "Slot changed.")
 
 
 class ScreenDialog(tk.Toplevel):
@@ -733,7 +748,8 @@ class ScreenDialog(tk.Toplevel):
         app, choice = self.app, self.choice()
         self.destroy()
         if choice != self.now:
-            app.change("Changing the continue screen…", lambda: app.manager.set_screen(choice))
+            app.change("Changing the continue screen…", lambda: app.manager.set_screen(choice),
+                       "Continue screen changed.")
 
 
 class Picker(tk.Toplevel):
@@ -817,7 +833,7 @@ class Picker(tk.Toplevel):
                 app.manager.install(paths, {p: s for p, s in targets.items() if p in paths}, pictures)
 
         self.destroy()
-        app.change("Installing…", job)
+        app.change("Installing…", job, "Installed.")
 
 
 def run(folder=None):
