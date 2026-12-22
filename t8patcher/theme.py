@@ -105,6 +105,7 @@ def apply(root):
     s.configure("Section.TLabel", foreground=MUTED, font=LABEL_FONT)
     s.configure("CardSection.TLabel", background=SURFACE, foreground=MUTED, font=LABEL_FONT)
     s.configure("Warning.TLabel", foreground=CAUTION)
+    s.configure("Empty.TLabel", background=SURFACE, foreground=FAINT, font=BODY_FONT)
     s.configure("Hint.TLabel", background=SURFACE, foreground=FAINT, font=SMALL_FONT)
 
     _button_style(s, root, "TButton", {
@@ -334,6 +335,35 @@ def icon_image(size=256, tile=True):
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, s - 1, s - 1), radius=r, fill=255)
         im.putalpha(ImageChops.multiply(im.getchannel("A"), mask))
     return im.resize((size, size), Image.LANCZOS)
+
+
+class Activity(tk.Canvas):
+    """A hairline that shows a sliding crimson glint while work is running."""
+
+    def __init__(self, parent):
+        super().__init__(parent, height=1, bg=LINE, highlightthickness=0, bd=0)
+        self.glint = self.create_rectangle(0, 0, 0, 1, fill=ACCENT, width=0, state="hidden")
+        self.job, self.t = None, 0.0
+
+    def start(self):
+        if not self.job:
+            self.t = 0.0
+            self.itemconfigure(self.glint, state="normal")
+            self._step()
+
+    def stop(self):
+        if self.job:
+            self.after_cancel(self.job)
+            self.job = None
+        self.itemconfigure(self.glint, state="hidden")
+
+    def _step(self):
+        w = max(self.winfo_width(), 1)
+        size = w * 0.22
+        x = (self.t % 1.0) * (w + size) - size
+        self.coords(self.glint, x, 0, x + size, 1)
+        self.t += 0.012
+        self.job = self.after(16, self._step)
 
 
 def search_icon(size=14, colour=FAINT):

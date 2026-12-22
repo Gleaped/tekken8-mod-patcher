@@ -272,7 +272,8 @@ class App(tk.Tk):
         browse.pack(side="right", padx=(8, 0))
         self.buttons.append(browse)
         ttk.Label(place, textvariable=self.folder, style="Small.TLabel").pack(side="right")
-        ttk.Frame(self, height=1, style="Line.TFrame").pack(fill="x")
+        self.activity = theme.Activity(self)
+        self.activity.pack(fill="x")
 
         foot = ttk.Frame(self, padding=(24, 10, 24, 12))
         foot.pack(side="bottom", fill="x")
@@ -332,6 +333,7 @@ class App(tk.Tk):
         find.bind("<Escape>", lambda _: (self.search.set(""), self.tree.focus_set()))
         frame, self.tree = make_tree(main)
         frame.pack(fill="both", expand=True)
+        self.empty = ttk.Label(frame, style="Empty.TLabel", justify="center")
         self.tree.bind("<<TreeviewSelect>>", self.on_select, add=True)
         self.tree.bind("<Delete>", lambda _: self.remove())
         self.bind("<F5>", lambda _: self.refresh())
@@ -372,6 +374,7 @@ class App(tk.Tk):
             b["state"] = "disabled" if on else "normal"
         self.videos.enable(not on)
         self["cursor"] = "watch" if on else ""
+        (self.activity.start if on else self.activity.stop)()
         if not on:
             self.update_buttons()
 
@@ -454,6 +457,12 @@ class App(tk.Tk):
                  if all(w in (r.path.stem + " " + who(r)).lower() for w in words)]
         kept = self.tree.selection()
         fill(self.tree, shown)
+        if shown or not self.manager:
+            self.empty.place_forget()
+        else:
+            self.empty["text"] = ("No mods match the filter." if self.reports else
+                                  "No mods installed yet.\nChoose Install mod to add one.")
+            self.empty.place(relx=0.5, rely=0.45, anchor="center")
         kept = [k for k in kept if self.tree.exists(k)]
         if kept:
             self.tree.selection_set(kept)
