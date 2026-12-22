@@ -6,7 +6,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from PIL import Image, ImageTk
+from PIL import Image, ImageDraw, ImageTk
 
 from . import menu, slots, theme
 from .check import CRASH, LABELS, NOTE, OK, WARN, character, check, open_mods, saved_label
@@ -16,22 +16,31 @@ from .manage import Manager, ManageError, unpack
 from .pictures import KINDS, nearby, slot_picture
 
 COLOURS = {OK: theme.GOOD, NOTE: theme.NEUTRAL, WARN: theme.CAUTION, CRASH: theme.DANGER}
+TAGS = {OK: "good", NOTE: "note", WARN: "caution", CRASH: "danger"}
 NO_OODLE = ("Costume slots, the continue screen and the game's pictures need the Oodle library. "
             "Put oo2core_8_win64.dll next to the app and restart it.")
-LARGE, SMALL = (252, 344), (105, 143)
+LARGE, SMALL = (236, 304), (112, 152)
 
 
 def details(report):
-    lines = [report.path.name, f"{LABELS[report.level]}. {report.packages} assets."]
+    """What was found in a mod, as (text, style) pieces for a text box."""
+    out = [(report.path.name + "\n", "title"),
+           (LABELS[report.level], TAGS[report.level]), (f"  ·  {report.packages} assets\n", "muted")]
     if report.places:
-        lines.append("Costume: " + "; ".join(report.places))
+        out.append(("Costume  ", "muted"))
+        out.append(("; ".join(report.places) + "\n", None))
     elif report.characters:
         count = f"{len(report.characters)} characters: " if len(report.codes) > 1 else ""
-        lines.append("Changes: " + count + ", ".join(report.characters))
-    lines += [f"\n{line}" for line in getattr(report, "order", ())]
-    lines += [f"\n{f.text}" + (" Repair can fix this." if f.fixable else "")
-              for f in report.findings]
-    return "\n".join(lines)
+        out.append(("Changes  ", "muted"))
+        out.append((count + ", ".join(report.characters) + "\n", None))
+    for line in getattr(report, "order", ()):
+        out.append(("\n" + line + "\n", None))
+    for f in report.findings:
+        out.append(("\n" + f.text, TAGS.get(f.level) if f.level >= WARN else None))
+        if f.fixable:
+            out.append(("  Repair can fix this.", "muted"))
+        out.append(("\n", None))
+    return out
 
 
 def photo(image, size):
@@ -41,7 +50,22 @@ def photo(image, size):
         image = image.copy()
         image.thumbnail(size)
         canvas.alpha_composite(image, ((size[0] - image.width) // 2, (size[1] - image.height) // 2))
+    else:
+        d = ImageDraw.Draw(canvas)
+        cx, cy = size[0] // 2, size[1] // 2
+        r = min(size) // 9
+        d.rounded_rectangle((cx - r, cy - r, cx + r, cy + r), radius=r // 3, outline="#2a2a31", width=2)
+        d.line((cx - r // 2, cy + r // 3, cx - r // 6, cy - r // 6, cx + r // 6, cy + r // 6,
+                cx + r // 2, cy - r // 3), fill="#2a2a31", width=2)
     return ImageTk.PhotoImage(canvas)
+
+
+def dot(colour, size=8):
+    """A small round status light."""
+    k = 4
+    im = Image.new("RGBA", (size * k + 8 * k, size * k), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse((0, 0, size * k - 1, size * k - 1), fill=colour)
+    return ImageTk.PhotoImage(im.resize((size + 8, size), Image.LANCZOS))
 
 
 def can_move(report):
@@ -49,26 +73,26 @@ def can_move(report):
 
 
 def make_tree(parent, **kw):
-    frame = ttk.Frame(parent)
+    frame = theme.card(parent, padding=(2, 2, 6, 2))
     tree = ttk.Treeview(frame, columns=("status", "who"), **kw)
-    for col, title, width in (("#0", "Mod", 330), ("status", "Status", 120), ("who", "Costume", 190)):
-        tree.heading(col, text=title, anchor="w")
-        tree.column(col, width=width, anchor="w")
+    for col, title, width, stretch in (("#0", "MOD", 340, True), ("status", "STATUS", 140, False),
+                                        ("who", "COSTUME", 210, True)):
+        tree.heading(col, text=theme.spaced(title), anchor="w")
+        tree.column(col, width=width, anchor="w", stretch=stretch)
+    tree.dots = {level: dot(colour) for level, colour in COLOURS.items()}
     for level, colour in COLOURS.items():
-        tree.tag_configure(str(level), foreground=colour)
-    tree.tag_configure("odd", background="#191c22")
-    bar = ttk.Scrollbar(frame, command=tree.yview)
+        tree.tag_configure(str(level), image=tree.dots[level])
+    bar = theme.scrollbar(frame, command=tree.yview)
     tree.configure(yscrollcommand=bar.set)
-    bar.pack(side="right", fill="y")
+    bar.pack(side="right", fill="y", pady=(36, 6))
     tree.pack(side="left", fill="both", expand=True)
     return frame, tree
 
 
 def fill(tree, reports):
     tree.delete(*tree.get_children())
-    for n, r in enumerate(reports):
-        tree.insert("", "end", iid=str(r.path), text=r.path.name,
-                    tags=(str(r.level), "odd") if n % 2 else (str(r.level),),
+    for r in reports:
+        tree.insert("", "end", iid=str(r.path), text=r.path.stem, tags=(str(r.level),),
                     values=(LABELS[r.level], who(r)))
 
 
@@ -80,16 +104,25 @@ def who(report):
     return ", ".join(report.characters)
 
 
+def write(box, content):
+    """Show `content` (text, or (text, style) pieces) in a read-only text box."""
+    box["state"] = "normal"
+    box.delete("1.0", "end")
+    for text, style in ([(content, "muted")] if isinstance(content, str) else content):
+        box.insert("end", text, style or ())
+    box["state"] = "disabled"
+
+
 class Preview(ttk.Frame):
     """The picture beside a list."""
 
     def __init__(self, parent):
-        super().__init__(parent, padding=(12, 0, 0, 0))
-        ttk.Label(self, text="PREVIEW", style="Section.TLabel").pack(anchor="w", pady=(0, 4))
-        self.picture = tk.Label(self, bg=theme.LINE, bd=0, padx=1, pady=1)
+        super().__init__(parent, style="Card.TFrame", padding=16)
+        ttk.Label(self, text=theme.spaced("Preview"), style="CardSection.TLabel").pack(anchor="w", pady=(0, 10))
+        self.picture = tk.Label(self, bg=theme.PICTURE, bd=0)
         self.picture.pack()
-        self.caption = ttk.Label(self, wraplength=LARGE[0], justify="center", style="Muted.TLabel")
-        self.caption.pack(pady=8)
+        self.caption = ttk.Label(self, wraplength=LARGE[0], justify="left", style="CardMuted.TLabel")
+        self.caption.pack(anchor="w", pady=(10, 0))
         self.clear()
 
     def set(self, image, caption):
@@ -98,28 +131,28 @@ class Preview(ttk.Frame):
         self.caption["text"] = caption
 
     def clear(self):
-        self.set(None, "")
+        self.set(None, "Select a mod to see its costume.")
 
     def show(self, game, report, own):
         if own:
-            self.set(own, "Picture of this mod")
+            self.set(own, "Picture of this mod.")
         elif report.slots:
             self.set(slot_picture(game, *report.slots[0]),
-                     f"No picture of this mod. This is the game's own {report.places[0]}, "
-                     "which it replaces.")
+                     f"The game's own {report.places[0]}, which this mod replaces. "
+                     "Add a picture of the mod with Picture.")
         else:
-            self.set(None, "No picture of this mod" if has_oodle() else NO_OODLE)
+            self.set(None, "No picture of this mod." if has_oodle() else NO_OODLE)
 
 
 class SlotRow(ttk.Frame):
     """The character's four costume slots as pictures to choose from."""
 
     def __init__(self, parent, game, chosen):
-        super().__init__(parent, padding=8)
+        super().__init__(parent, padding=(0, 8))
         self.game, self.chosen = game, chosen
         self.value, self.images = tk.StringVar(), []
-        self.title = ttk.Label(self, wraplength=560)
-        self.title.pack(anchor="w")
+        self.title = ttk.Label(self, wraplength=620, style="Muted.TLabel")
+        self.title.pack(anchor="w", pady=(0, 8))
         self.row = ttk.Frame(self)
         self.row.pack(anchor="w")
 
@@ -131,22 +164,38 @@ class SlotRow(ttk.Frame):
             self.title["text"] = ""
             return
         if not can_move(report):
-            self.title["text"] = NO_OODLE if not has_oodle() else ("This file covers several costumes, so it stays as made."
-                                  if report.slots else "This file is not tied to one costume slot.")
+            self.title["text"] = NO_OODLE if not has_oodle() else (
+                "This file covers several costumes, so it stays as made." if report.slots
+                else "This file is not tied to one costume slot.")
             return
         code, source = report.slots[0]
-        self.title["text"] = f"Costume slot for {character(code)}. Made for {slots.label(self.game, code, source)}."
+        self.title["text"] = f"{character(code)}  ·  made for {slots.label(self.game, code, source)}"
         self.value.set(current or source)
         for slot in slots.slots(self.game, code):
             image = photo(slot_picture(self.game, code, slot), SMALL)
             self.images.append(image)
             tk.Radiobutton(self.row, image=image, text=slots.label(self.game, code, slot),
                            compound="top", indicatoron=False, selectcolor=theme.ACCENT, bd=0,
-                           bg=theme.RAISED, fg=theme.TEXT, activebackground=theme.LINE,
-                           activeforeground=theme.TEXT, padx=4, pady=4, relief="flat",
-                           offrelief="flat", overrelief="flat", cursor="hand2",
-                           variable=self.value, value=slot,
-                           command=lambda: self.chosen(self.value.get())).pack(side="left", padx=(0, 6))
+                           bg=theme.ELEVATED, fg=theme.TEXT, activebackground="#26262c",
+                           activeforeground=theme.TEXT, font=theme.SMALL_FONT, padx=3, pady=3,
+                           relief="flat", offrelief="flat", overrelief="flat", cursor="hand2",
+                           highlightthickness=0, variable=self.value, value=slot,
+                           command=lambda: self.chosen(self.value.get())).pack(side="left", padx=(0, 8))
+
+
+def dialog_buttons(parent, ok_text, ok, cancel):
+    row = ttk.Frame(parent, padding=(24, 16, 24, 20))
+    ttk.Button(row, text=ok_text, command=ok, style="Accent.TButton").pack(side="right")
+    ttk.Button(row, text="Cancel", command=cancel, style="Ghost.TButton").pack(side="right", padx=8)
+    return row
+
+
+def place_over(window, app):
+    """Centre a dialog over the main window."""
+    window.update_idletasks()
+    x = app.winfo_rootx() + (app.winfo_width() - window.winfo_reqwidth()) // 2
+    y = app.winfo_rooty() + (app.winfo_height() - window.winfo_reqheight()) // 3
+    window.geometry(f"+{max(x, 0)}+{max(y, 0)}")
 
 
 class App(tk.Tk):
@@ -155,82 +204,108 @@ class App(tk.Tk):
         self.title("Tekken 8 Mod Patcher")
         theme.apply(self)
         theme.set_icon(self)
-        self.geometry("1180x760")
-        self.minsize(1000, 640)
-        self.reports, self.manager = {}, None
+        self.geometry("1240x800")
+        self.minsize(1060, 680)
+        self.reports, self.manager, self.screen_name = {}, None, None
         self.results = queue.Queue()
+        self.buttons = []
 
-        header = ttk.Frame(self, style="Panel.TFrame", padding=(0, 0, 20, 0))
-        header.pack(fill="x")
-        theme.banner(header, "Tekken 8 Mod Patcher", "Check, repair and manage installed mods").pack(
-            side="left", fill="x", expand=True)
+        top = ttk.Frame(self)
+        top.pack(fill="x")
+        theme.header(top, "Mod Patcher", "Tekken 8").pack(side="left", fill="x", expand=True)
         self.folder = tk.StringVar(value=str(folder or find_game() or ""))
-        browse = ttk.Button(header, text="Change folder…", command=self.browse)
-        browse.pack(side="right")
-        place = ttk.Frame(header, style="Panel.TFrame", padding=(0, 0, 12, 0))
+        place = ttk.Frame(top, padding=(0, 0, 24, 0))
         place.pack(side="right")
-        ttk.Label(place, text="GAME FOLDER", style="PanelMuted.TLabel",
-                  font=theme.LABEL_FONT).pack(anchor="e")
-        ttk.Label(place, textvariable=self.folder, style="Panel.TLabel").pack(anchor="e")
+        browse = ttk.Button(place, text="Change", command=self.browse, style="Ghost.TButton")
+        browse.pack(side="right", padx=(8, 0))
+        self.buttons.append(browse)
+        ttk.Label(place, textvariable=self.folder, style="Small.TLabel").pack(side="right")
         ttk.Frame(self, height=1, style="Line.TFrame").pack(fill="x")
 
-        bar = ttk.Frame(self, padding=(20, 8, 20, 10))
-        bar.pack(side="bottom", fill="x")
-        self.status = ttk.Label(bar, style="Muted.TLabel")
-        self.status.pack(side="left")
+        foot = ttk.Frame(self, padding=(24, 10, 24, 12))
+        foot.pack(side="bottom", fill="x")
+        self.summary = ttk.Frame(foot)
+        self.summary.pack(side="left")
+        self.status = ttk.Label(foot, style="Small.TLabel")
+        self.status.pack(side="right")
 
-        row = ttk.Frame(self, padding=(20, 14, 20, 6))
-        row.pack(fill="x")
-        self.buttons = [browse]
+        bar = ttk.Frame(self, padding=(24, 18, 24, 16))
+        bar.pack(fill="x")
         groups = (
-            (("Install archive…", self.install_file, "Accent.TButton"),
-             ("Install folder…", self.install_folder, "TButton")),
+            (("Install mod…", self.install_file, "Accent.TButton"),
+             ("From folder…", self.install_folder, "TButton")),
             (("Repair", self.fix, "TButton"), ("Change slot…", self.change_slot, "TButton"),
-             ("Choose picture…", self.choose_picture, "TButton")),
+             ("Picture…", self.choose_picture, "TButton")),
             (("Remove", self.remove, "TButton"), ("Undo", self.undo, "TButton")),
         )
         for group in groups:
             for label, command, style in group:
-                b = ttk.Button(row, text=label, command=command, style=style)
-                b.pack(side="left", padx=(0, 6))
+                b = ttk.Button(bar, text=label, command=command, style=style)
+                b.pack(side="left", padx=(0, 8))
                 self.buttons.append(b)
-            ttk.Frame(row, width=14).pack(side="left")
-        b = ttk.Button(row, text="Check again", command=self.refresh)
+            ttk.Frame(bar, width=16).pack(side="left")
+        b = ttk.Button(bar, text="Check again", command=self.refresh, style="Ghost.TButton")
         b.pack(side="right")
         self.buttons.append(b)
 
-        game_row = ttk.Frame(self, padding=(20, 4, 20, 12))
-        game_row.pack(fill="x")
-        ttk.Label(game_row, text="GAME", style="Section.TLabel").pack(side="left", padx=(0, 12))
-        b = ttk.Button(game_row, text="Continue screen…", command=self.change_screen)
-        b.pack(side="left", padx=(0, 6))
-        self.buttons.append(b)
-        self.videos = ttk.Button(game_row, text="Skip opening videos", command=self.toggle_videos)
-        self.videos.pack(side="left", padx=(0, 10))
-        self.buttons.append(self.videos)
-        self.videos_note = ttk.Label(game_row, style="Muted.TLabel")
-        self.videos_note.pack(side="left")
+        body = ttk.Frame(self, padding=(24, 0, 24, 0))
+        body.pack(fill="both", expand=True)
+        side = ttk.Frame(body, padding=(16, 0, 0, 0))
+        side.pack(side="right", fill="y")
+        self.preview = Preview(side)
+        self.preview.pack(fill="x")
+        self.game_card(side).pack(fill="x", pady=(16, 0))
 
-        middle = ttk.Frame(self, padding=(20, 0))
-        middle.pack(fill="both", expand=True)
-        self.preview = Preview(middle)
-        self.preview.pack(side="right", fill="y")
-        self.text = theme.text_box(middle, height=8)
-        self.text.pack(side="bottom", fill="x", pady=(4, 0))
-        ttk.Label(middle, text="DETAILS", style="Section.TLabel").pack(side="bottom", anchor="w", pady=(12, 0))
-        ttk.Label(middle, text="INSTALLED MODS", style="Section.TLabel").pack(anchor="w", pady=(0, 4))
-        frame, self.tree = make_tree(middle)
+        main = ttk.Frame(body)
+        main.pack(side="left", fill="both", expand=True)
+        self.text = theme.text_box(main, height=6)
+        self.text.pack(side="bottom", fill="x", pady=(16, 0))
+        frame, self.tree = make_tree(main)
         frame.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
+        self.tree.bind("<Delete>", lambda _: self.remove())
+        self.bind("<F5>", lambda _: self.refresh())
+        self.bind("<Control-z>", lambda _: self.undo())
+        self.bind("<Control-o>", lambda _: self.install_file())
         self.after(100, self.refresh if self.folder.get() else self.browse)
 
+    def game_card(self, parent):
+        box = theme.card(parent)
+        ttk.Label(box, text=theme.spaced("Game"), style="CardSection.TLabel").pack(anchor="w", pady=(0, 10))
+        row = ttk.Frame(box, style="Card.TFrame")
+        row.pack(fill="x")
+        words = ttk.Frame(row, style="Card.TFrame")
+        words.pack(side="left", fill="x", expand=True)
+        ttk.Label(words, text="Continue screen", style="CardTitle.TLabel").pack(anchor="w")
+        self.screen_note = ttk.Label(words, style="CardMuted.TLabel")
+        self.screen_note.pack(anchor="w")
+        b = ttk.Button(row, text="Change…", command=self.change_screen, style="Card.TButton")
+        b.pack(side="right")
+        self.buttons.append(b)
+        ttk.Frame(box, height=1, style="Line.TFrame").pack(fill="x", pady=12)
+        row = ttk.Frame(box, style="Card.TFrame")
+        row.pack(fill="x")
+        words = ttk.Frame(row, style="Card.TFrame")
+        words.pack(side="left", fill="x", expand=True)
+        ttk.Label(words, text="Skip opening videos", style="CardTitle.TLabel").pack(anchor="w")
+        self.videos_note = ttk.Label(words, style="CardMuted.TLabel", wraplength=210)
+        self.videos_note.pack(anchor="w")
+        self.videos = theme.Switch(row, command=self.toggle_videos)
+        self.videos.pack(side="right")
+        return box
+
     # background work ---------------------------------------------------
+
+    def busy(self, on):
+        for b in self.buttons:
+            b["state"] = "disabled" if on else "normal"
+        self.videos.enable(not on)
+        self["cursor"] = "watch" if on else ""
 
     def run_job(self, message, job, then):
         """Run job() on a thread, then then(result) on the window's thread."""
         self.status["text"] = message
-        for b in self.buttons:
-            b["state"] = "disabled"
+        self.busy(True)
 
         def work():
             try:
@@ -244,8 +319,7 @@ class App(tk.Tk):
             except queue.Empty:
                 self.after(50, poll)
                 return
-            for b in self.buttons:
-                b["state"] = "normal"
+            self.busy(False)
             self.status["text"] = ""
             if error:
                 messagebox.showerror(self.title(), str(error) or type(error).__name__)
@@ -261,18 +335,47 @@ class App(tk.Tk):
         game = self.manager.game
         paths = game.installed()
         others = open_mods(paths)
-        return [check(game, p, others) for p in paths]
+        reports = [check(game, p, others) for p in paths]
+        self.screen_name = self.read_screen()
+        return reports
+
+    def read_screen(self):
+        """Who is on the continue screen, for people."""
+        try:
+            old = self.manager.screens()
+            now = menu.read(old[0]) if old else None
+        except (ContainerError, OSError):
+            return None
+        if not now or now.code == menu.STOCK:
+            return "The game's own choice"
+        return character(now.code) + (f", {saved_label(now.saved)}" if now.saved else "")
 
     def show(self, reports):
         self.reports = {str(r.path): r for r in reports}
         fill(self.tree, reports)
-        bad = sum(r.level == CRASH for r in reports)
-        fixable = sum(r.fixable for r in reports)
-        self.status["text"] = (f"{len(reports)} mods installed, {bad} with a crash risk, "
-                               f"{fixable} can be repaired.")
+        self.show_summary(reports)
         self.preview.clear()
         self.show_videos()
-        self.write("Select a mod to see what was found." if reports else "No mods installed.")
+        self.screen_note["text"] = self.screen_name or ("Needs the Oodle library" if not has_oodle() else "")
+        self.write("Select a mod to see what was found." if reports else
+                   "No mods installed yet. Choose Install mod to add one.")
+
+    def show_summary(self, reports):
+        for w in self.summary.winfo_children():
+            w.destroy()
+        bad = sum(r.level == CRASH for r in reports)
+        fixable = sum(r.fixable for r in reports)
+        parts = [(theme.MUTED, f"{len(reports)} installed")]
+        parts.append((theme.DANGER if bad else theme.GOOD,
+                      f"{bad} crash risk" if bad else "No crash risk"))
+        if fixable:
+            parts.append((theme.CAUTION, f"{fixable} can be repaired"))
+        self.summary.dots = []
+        for colour, text in parts:
+            image = dot(colour, 7)
+            self.summary.dots.append(image)
+            ttk.Label(self.summary, image=image, text=text, compound="left",
+                      style="Small.TLabel").pack(side="left", padx=(0, 18))
 
     def change(self, message, job):
         """Run a change, then check everything again."""
@@ -280,15 +383,16 @@ class App(tk.Tk):
 
     # buttons -----------------------------------------------------------
 
-    def write(self, text):
-        self.text["state"] = "normal"
-        self.text.replace("1.0", "end", text)
-        self.text["state"] = "disabled"
+    def write(self, content):
+        write(self.text, content)
 
     def on_select(self, _=None):
         picked = self.tree.selection()
         if picked:
-            self.write("\n\n".join(details(self.reports[p]) for p in picked))
+            pieces = []
+            for n, p in enumerate(picked):
+                pieces += ([("\n\n", None)] if n else []) + details(self.reports[p])
+            self.write(pieces)
             show_preview(self.preview, self.manager, self.reports[picked[0]],
                          self.manager.pictures.get(picked[0]))
 
@@ -324,7 +428,7 @@ class App(tk.Tk):
         if report and can_move(report):
             SlotDialog(self, report)
         elif report:
-            self.status["text"] = NO_OODLE if not has_oodle() else "This mod is not tied to one costume slot, so it cannot change slots."
+            self.status["text"] = NO_OODLE if not has_oodle() else "This mod is not tied to one costume slot."
 
     def choose_picture(self):
         report = self.one()
@@ -345,7 +449,11 @@ class App(tk.Tk):
 
     def remove(self):
         paths = self.tree.selection()
-        if paths:
+        if not paths:
+            return
+        names = "\n".join(Path(p).stem for p in paths[:8]) + ("\n…" if len(paths) > 8 else "")
+        if messagebox.askyesno(self.title(), f"Remove {len(paths)} mod{'s' * (len(paths) > 1)}?\n\n{names}"
+                               "\n\nUndo can put them back."):
             self.change("Removing…", lambda: [self.manager.remove(p) for p in paths])
 
     def show_videos(self):
@@ -353,16 +461,15 @@ class App(tk.Tk):
             on = bool(self.manager) and self.manager.skipping_videos()
         except OSError:
             on = False
-        self.videos["text"] = "Play opening videos" if on else "Skip opening videos"
-        self.videos_note["text"] = ("The game starts on the continue screen." if on
-                                    else "The game plays its logo and opening movie first.")
+        self.videos.set(on)
+        self.videos_note["text"] = ("Starts on the continue screen" if on
+                                    else "Plays the logo and opening movie")
 
-    def toggle_videos(self):
-        def job():
-            self.manager.skip_videos(not self.manager.skipping_videos())
-            return self.manager.skipping_videos()
+    def toggle_videos(self, on):
         if self.manager:
-            self.run_job("Changing the opening videos…", job, lambda on: self.show_videos())
+            self.videos.set(on)
+            self.run_job("Changing the opening videos…", lambda: self.manager.skip_videos(on),
+                         lambda _: self.show_videos())
 
     def undo(self):
         self.change("Undoing…", lambda: self.manager.undo())
@@ -410,26 +517,26 @@ class SlotDialog(tk.Toplevel):
         self.app, self.report = app, report
         self.title("Change costume slot")
         self.resizable(False, False)
-        ttk.Label(self, padding=(16, 14, 16, 0), text=report.path.name,
-                  font=theme.HEADING_FONT).pack(anchor="w")
-        self.slots = SlotRow(self, app.manager.game, lambda _: None)
-        self.slots.configure(padding=(16, 8))
-        self.slots.pack(fill="x")
+        body = ttk.Frame(self, padding=(24, 22, 24, 0))
+        body.pack(fill="x")
+        ttk.Label(body, text=theme.spaced("Change slot"), style="Section.TLabel").pack(anchor="w")
+        ttk.Label(body, text=report.path.stem, font=theme.HEADING_FONT).pack(anchor="w", pady=(2, 0))
+        self.slots = SlotRow(body, app.manager.game, lambda _: None)
+        self.slots.pack(fill="x", pady=(6, 0))
         self.slots.show(report)
         others = app.manager.companions(report.path)
         if others:
-            ttk.Label(self, padding=(16, 0), wraplength=560, style="Muted.TLabel", text=(
+            ttk.Label(body, wraplength=620, style="Small.TLabel", text=(
                 "These mods change parts of this costume and move with it: "
-                + ", ".join(p.name for p in others))).pack(anchor="w")
-        self.note = ttk.Label(self, padding=(16, 6, 16, 0), wraplength=560, style="Warning.TLabel")
-        self.note.pack(anchor="w")
+                + ", ".join(p.stem for p in others))).pack(anchor="w", pady=(4, 0))
+        self.note = ttk.Label(body, wraplength=620, style="Warning.TLabel", font=theme.SMALL_FONT)
+        self.note.pack(anchor="w", pady=(6, 0))
         self.slots.value.trace_add("write", lambda *_: self.on_choose())
         self.on_choose()
-        row = ttk.Frame(self, padding=16)
-        row.pack(fill="x")
-        ttk.Button(row, text="Change slot", command=self.apply, style="Accent.TButton").pack(side="right")
-        ttk.Button(row, text="Cancel", command=self.destroy).pack(side="right", padx=6)
+        dialog_buttons(self, "Change slot", self.apply, self.destroy).pack(fill="x")
+        self.bind("<Escape>", lambda _: self.destroy())
         self.transient(app)
+        place_over(self, app)
         self.grab_set()
 
     def on_choose(self):
@@ -438,7 +545,7 @@ class SlotDialog(tk.Toplevel):
             there = self.app.manager.occupants(self.report.path, target) if target else []
         except ManageError:
             there = []
-        self.note["text"] = ("Already made for that slot: " + ", ".join(p.name for p in there)
+        self.note["text"] = ("Already made for that slot: " + ", ".join(p.stem for p in there)
                              + ". The moved costume is shown instead, and stays undoable.") if there else ""
 
     def apply(self):
@@ -461,42 +568,45 @@ class ScreenDialog(tk.Toplevel):
         old = app.manager.screens()
         now = (menu.read(old[0]) if old else None) or menu.Choice(menu.STOCK)
 
+        dialog_buttons(self, "Apply", self.apply, self.destroy).pack(side="bottom", fill="x")
         self.preview = Preview(self)
-        self.preview.pack(side="right", fill="y", padx=16, pady=16)
-        left = ttk.Frame(self, padding=16)
+        self.preview.pack(side="right", fill="y", padx=(0, 24), pady=(22, 0))
+        left = ttk.Frame(self, padding=(24, 22, 20, 0))
         left.pack(side="left", fill="both", expand=True)
-        ttk.Label(left, text="CHARACTER", style="Section.TLabel").pack(anchor="w")
-        box = ttk.Frame(left)
-        box.pack(fill="both", expand=True, pady=(2, 8))
-        self.list = theme.list_box(box, exportselection=False, activestyle="none", width=34, height=14)
-        self.list.insert("end", *(character(c) + (" (the game's own)" if c == menu.STOCK else "")
+        ttk.Label(left, text=theme.spaced("Continue screen"), style="Section.TLabel").pack(anchor="w")
+        ttk.Label(left, text="Who greets you", font=theme.HEADING_FONT).pack(anchor="w", pady=(2, 14))
+        box = theme.card(left, padding=(2, 6, 4, 6))
+        box.pack(fill="both", expand=True)
+        self.list = theme.list_box(box, exportselection=False, activestyle="none", width=32, height=13)
+        self.list.insert("end", *(character(c) + ("  (the game's own)" if c == menu.STOCK else "")
                                   for c in self.codes))
-        bar = ttk.Scrollbar(box, command=self.list.yview)
+        bar = theme.scrollbar(box, command=self.list.yview)
         self.list.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")
-        self.list.pack(side="left", fill="both", expand=True)
+        self.list.pack(side="left", fill="both", expand=True, padx=(10, 0))
 
-        ttk.Label(left, text="COSTUME", style="Section.TLabel").pack(anchor="w")
-        self.saved = ttk.Combobox(left, state="readonly", values=[
+        ttk.Label(left, text=theme.spaced("Costume"), style="Section.TLabel").pack(anchor="w", pady=(16, 6))
+        self.saved = ttk.Combobox(left, state="readonly", font=theme.BODY_FONT, values=[
             saved_label(n).capitalize() for n in (None, *menu.SAVED)])
         self.saved.current(now.saved or 0)
-        self.saved.pack(fill="x", pady=(2, 4))
-        ttk.Label(left, wraplength=300, style="Muted.TLabel", text=(
-            "On this screen the game can only be told to use a costume saved in its own "
-            "customization menu. To show one of the four standard costumes, save it there "
-            "first, then choose its number here.")).pack(anchor="w")
-        row = ttk.Frame(left)
-        row.pack(fill="x", pady=(8, 0))
-        ttk.Button(row, text="Apply", command=self.apply, style="Accent.TButton").pack(side="right")
-        ttk.Button(row, text="Cancel", command=self.destroy).pack(side="right", padx=6)
+        self.saved.pack(fill="x")
+        ttk.Label(left, wraplength=300, style="Small.TLabel", text=(
+            "This screen can only show a costume saved in the game's own customization menu. "
+            "To show one of the four standard costumes, save it there first, then choose its "
+            "number here.")).pack(anchor="w", pady=(8, 0))
 
         self.now = now
         self.list.bind("<<ListboxSelect>>", self.on_select)
+        self.list.bind("<Double-Button-1>", lambda _: self.apply())
         self.list.selection_set(self.codes.index(now.code))
         self.list.see(self.codes.index(now.code))
         self.on_select()
+        self.bind("<Escape>", lambda _: self.destroy())
+        self.bind("<Return>", lambda _: self.apply())
         self.transient(app)
+        place_over(self, app)
         self.grab_set()
+        self.list.focus_set()
 
     def choice(self):
         return menu.Choice(self.codes[self.list.curselection()[0]], self.saved.current() or None)
@@ -523,26 +633,31 @@ class Picker(tk.Toplevel):
         super().__init__(app)
         self.app, self.tmp, self.pictures = app, tmp, pictures
         self.reports, self.targets = {str(r.path): r for r in reports}, {}
-        self.title("Choose what to install")
-        self.geometry("1100x780")
-        ttk.Label(self, padding=(16, 14), wraplength=1060, style="Muted.TLabel", text=(
-            "Select the files to install (Ctrl+click for several). Files that change the same "
-            "costume are usually alternatives, so pick one. Load order is repaired "
-            "during installation: a mod made for fewer characters loads after a pack for many.")
-            ).pack(fill="x")
-        row = ttk.Frame(self, padding=16)
+        self.title("Install")
+        self.geometry("1180x820")
+        self.minsize(980, 680)
+        head = ttk.Frame(self, padding=(24, 22, 24, 14))
+        head.pack(fill="x")
+        ttk.Label(head, text=theme.spaced("Install"), style="Section.TLabel").pack(anchor="w")
+        ttk.Label(head, text=f"{len(reports)} file{'s' * (len(reports) != 1)} found",
+                  font=theme.HEADING_FONT).pack(anchor="w", pady=(2, 4))
+        ttk.Label(head, wraplength=1100, style="Small.TLabel", text=(
+            "Select what to install (Ctrl+click for several). Files that change the same costume "
+            "are usually alternatives, so pick one. Load order is set during installation: a mod "
+            "for fewer characters loads after a pack for many.")).pack(anchor="w")
+        row = dialog_buttons(self, "Install selected", self.install, self.close)
         row.pack(side="bottom", fill="x")
-        ttk.Button(row, text="Install selected", command=self.install,
-                   style="Accent.TButton").pack(side="right")
-        ttk.Button(row, text="Cancel", command=self.close).pack(side="right", padx=6)
         self.slots = SlotRow(self, app.manager.game, self.choose)
+        self.slots.configure(padding=(24, 4, 24, 0))
         self.slots.pack(side="bottom", fill="x")
-        middle = ttk.Frame(self, padding=(16, 0))
+        middle = ttk.Frame(self, padding=(24, 0))
         middle.pack(fill="both", expand=True)
-        self.preview = Preview(middle)
-        self.preview.pack(side="right", fill="y")
-        self.text = theme.text_box(middle, height=8)
-        self.text.pack(side="bottom", fill="x", pady=8)
+        side = ttk.Frame(middle, padding=(16, 0, 0, 0))
+        side.pack(side="right", fill="y")
+        self.preview = Preview(side)
+        self.preview.pack()
+        self.text = theme.text_box(middle, height=5)
+        self.text.pack(side="bottom", fill="x", pady=(16, 0))
         frame, self.tree = make_tree(middle, selectmode="extended")
         frame.pack(fill="both", expand=True)
         fill(self.tree, reports)
@@ -550,7 +665,9 @@ class Picker(tk.Toplevel):
         if len(reports) == 1:
             self.tree.selection_set(str(reports[0].path))
         self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda _: self.close())
         self.transient(app)
+        place_over(self, app)
         self.grab_set()
 
     def on_select(self, _=None):
@@ -559,7 +676,7 @@ class Picker(tk.Toplevel):
         self.current = self.tree.focus() if self.tree.focus() in picked else (picked or ("",))[-1]
         report = self.reports.get(self.current)
         self.slots.show(report, self.targets.get(self.current))
-        App.write(self, details(report) if report else "")
+        write(self.text, details(report) if report else "")
         if not report:
             self.preview.clear()
             return

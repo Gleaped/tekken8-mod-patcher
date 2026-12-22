@@ -1,148 +1,330 @@
-"""Colours, fonts and widget styles for the app window."""
+"""Colours, type, the app mark and the widget styles."""
 import tkinter as tk
 from tkinter import font, ttk
 
-BG = "#0c0c0f"        # window
-PANEL = "#15151a"     # lists, text boxes
-RAISED = "#212128"    # buttons, headings
-LINE = "#2d2d36"
-TEXT = "#f2f2f4"
-MUTED = "#9d9daa"
-ACCENT = "#c8102e"    # fight red
-ACCENT_HOVER = "#e3203f"
-GOLD = "#e8b828"
-SELECT = "#4b1220"
-PICTURE = "#08080a"
+# Graphite surfaces with one crimson accent.
+BG = "#0b0b0d"         # window
+SURFACE = "#131316"    # cards, lists, text
+ELEVATED = "#1c1c21"   # buttons, hover
+LINE = "#26262c"       # hairlines
+TEXT = "#f4f4f6"
+MUTED = "#8d8d97"
+FAINT = "#56565f"
+ACCENT = "#d81e44"     # crimson
+ACCENT_HOVER = "#ec2c53"
+ACCENT_DOWN = "#b5163a"
+SELECT = "#3b1422"
+PICTURE = "#0e0e11"
+RAISED = ELEVATED      # older name
 
-GOOD, NEUTRAL, CAUTION, DANGER = "#46c46a", "#9d9daa", "#e8b828", "#ff4d5e"
-TITLE_FONT = ("Bahnschrift SemiBold Condensed", 26)
-LABEL_FONT = ("Bahnschrift SemiBold", 9)
-HEADING_FONT = ("Bahnschrift SemiBold", 13)
-BUTTON_FONT = ("Bahnschrift SemiBold", 10)
+GOOD, NEUTRAL, CAUTION, DANGER = "#3dd68c", "#8d8d97", "#f2b54a", "#ff5a5f"
+
+UI, DISPLAY = "Segoe UI", "Segoe UI Semibold"   # replaced by the Windows 11 faces when present
+TITLE_FONT = (DISPLAY, 17)
+HEADING_FONT = (DISPLAY, 13)
+LABEL_FONT = (DISPLAY, 8)
+BUTTON_FONT = (DISPLAY, 10)
+BODY_FONT = (UI, 10)
+SMALL_FONT = (UI, 9)
+
+
+def spaced(text):
+    """Upper-case text with a little air between letters, for small labels."""
+    return "\u200a".join(text.upper()).replace("\u200a \u200a", "  ")
+
+
+def _fonts(root):
+    global UI, DISPLAY, TITLE_FONT, HEADING_FONT, LABEL_FONT, BUTTON_FONT, BODY_FONT, SMALL_FONT
+    have = set(font.families(root))
+    if "Segoe UI Variable Text" in have:
+        UI = "Segoe UI Variable Text"
+        DISPLAY = next((f for f in ("Segoe UI Variable Display Semib", "Segoe UI Variable Display Semibold")
+                        if f in have), "Segoe UI Semibold")
+    TITLE_FONT, HEADING_FONT, LABEL_FONT = (DISPLAY, 17), (DISPLAY, 13), (DISPLAY, 8)
+    BUTTON_FONT, BODY_FONT, SMALL_FONT = (DISPLAY, 10), (UI, 10), (UI, 9)
+
+
+def _rounded(fill, size=(24, 32), radius=8, outline=None):
+    """A smooth rounded rectangle, used as a stretchable button face."""
+    from PIL import Image, ImageDraw, ImageTk
+    k = 4
+    w, h = size
+    im = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+    ImageDraw.Draw(im).rounded_rectangle((0, 0, w * k - 1, h * k - 1), radius=radius * k, fill=fill,
+                                         outline=outline, width=k if outline else 0)
+    return ImageTk.PhotoImage(im.resize(size, Image.LANCZOS))
+
+
+def _button_style(s, root, name, faces, fg, disabled_fg=FAINT):
+    images = {state: _rounded(*face) for state, face in faces.items()}
+    root._theme_images += images.values()
+    element = name.replace(".", "_") + ".face"
+    s.element_create(element, "image", images["normal"],
+                     ("disabled", images["disabled"]), ("pressed", images["pressed"]),
+                     ("active", images["active"]), border=8, sticky="nsew")
+    s.layout(name, [(element, {"sticky": "nsew", "children": [
+        ("Button.padding", {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
+    s.configure(name, foreground=fg, padding=(14, 4), font=BUTTON_FONT, anchor="center", width=-4)
+    s.map(name, foreground=[("disabled", disabled_fg)])
 
 
 def apply(root):
     """Style `root` and every window opened from it."""
-    base = font.nametofont("TkDefaultFont")
-    base.configure(family="Segoe UI", size=10)
-    for name in ("TkTextFont", "TkMenuFont", "TkHeadingFont"):
-        font.nametofont(name).configure(family="Segoe UI", size=10)
+    _fonts(root)
+    for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
+        font.nametofont(name).configure(family=UI, size=10)
     root.configure(bg=BG)
     root.option_add("*Toplevel.background", BG)
-    root.option_add("*TCombobox*Listbox.background", PANEL)
+    root.option_add("*TCombobox*Listbox.background", ELEVATED)
     root.option_add("*TCombobox*Listbox.foreground", TEXT)
     root.option_add("*TCombobox*Listbox.selectBackground", SELECT)
+    root.option_add("*TCombobox*Listbox.borderWidth", 0)
+    root.option_add("*TCombobox*Listbox.font", BODY_FONT)
+    root._theme_images = []
 
     s = ttk.Style(root)
     s.theme_use("clam")
-    s.configure(".", background=BG, foreground=TEXT, fieldbackground=PANEL, bordercolor=LINE,
-                lightcolor=LINE, darkcolor=LINE, troughcolor=BG, focuscolor=SELECT,
-                selectbackground=SELECT, selectforeground=TEXT, insertcolor=TEXT)
-    s.configure("TFrame", background=BG)
-    s.configure("Panel.TFrame", background=PANEL)
-    s.configure("Line.TFrame", background=LINE)
+    s.configure(".", background=BG, foreground=TEXT, fieldbackground=SURFACE, bordercolor=LINE,
+                lightcolor=LINE, darkcolor=LINE, troughcolor=BG, focuscolor=BG,
+                selectbackground=SELECT, selectforeground=TEXT, insertcolor=TEXT, font=BODY_FONT)
+    for frame, colour in (("TFrame", BG), ("Panel.TFrame", SURFACE), ("Card.TFrame", SURFACE),
+                          ("Line.TFrame", LINE)):
+        s.configure(frame, background=colour)
     s.configure("TLabel", background=BG, foreground=TEXT)
     s.configure("Muted.TLabel", foreground=MUTED)
-    s.configure("Panel.TLabel", background=PANEL)
-    s.configure("PanelMuted.TLabel", background=PANEL, foreground=MUTED)
-    s.configure("Title.TLabel", background=PANEL, font=TITLE_FONT)
-    s.configure("Section.TLabel", foreground=GOLD, font=LABEL_FONT)
+    s.configure("Small.TLabel", foreground=MUTED, font=SMALL_FONT)
+    s.configure("Panel.TLabel", background=SURFACE)
+    s.configure("PanelMuted.TLabel", background=SURFACE, foreground=MUTED)
+    s.configure("Card.TLabel", background=SURFACE)
+    s.configure("CardMuted.TLabel", background=SURFACE, foreground=MUTED, font=SMALL_FONT)
+    s.configure("CardTitle.TLabel", background=SURFACE, font=BUTTON_FONT)
+    s.configure("Title.TLabel", font=TITLE_FONT)
+    s.configure("Heading.TLabel", font=HEADING_FONT)
+    s.configure("Section.TLabel", foreground=MUTED, font=LABEL_FONT)
+    s.configure("CardSection.TLabel", background=SURFACE, foreground=MUTED, font=LABEL_FONT)
     s.configure("Warning.TLabel", foreground=CAUTION)
 
-    s.configure("TButton", background=RAISED, foreground=TEXT, bordercolor=LINE, lightcolor=RAISED,
-                darkcolor=RAISED, padding=(14, 7), relief="flat", focuscolor=RAISED,
-                font=BUTTON_FONT)
-    s.map("TButton", background=[("disabled", BG), ("pressed", LINE), ("active", "#2c2c35")],
-          foreground=[("disabled", "#55555f")], bordercolor=[("active", ACCENT)])
-    s.configure("Accent.TButton", background=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT,
-                bordercolor=ACCENT, foreground="#ffffff", focuscolor=ACCENT)
-    s.map("Accent.TButton", background=[("disabled", BG), ("pressed", ACCENT), ("active", ACCENT_HOVER)],
-          bordercolor=[("disabled", LINE), ("active", ACCENT_HOVER)])
+    _button_style(s, root, "TButton", {
+        "normal": (ELEVATED, (24, 32), 8, LINE), "active": ("#25252b", (24, 32), 8, "#33333a"),
+        "pressed": ("#18181c", (24, 32), 8, LINE), "disabled": (BG, (24, 32), 8, "#1b1b20")}, TEXT)
+    _button_style(s, root, "Accent.TButton", {
+        "normal": (ACCENT,), "active": (ACCENT_HOVER,), "pressed": (ACCENT_DOWN,),
+        "disabled": ("#2a1218",)}, "#ffffff", "#7a5560")
+    _button_style(s, root, "Ghost.TButton", {
+        "normal": ((0, 0, 0, 0),), "active": (ELEVATED,), "pressed": ("#18181c",),
+        "disabled": ((0, 0, 0, 0),)}, MUTED)
+    s.map("Ghost.TButton", foreground=[("disabled", FAINT), ("active", TEXT)])
+    _button_style(s, root, "Card.TButton", {
+        "normal": ("#1d1d22", (24, 32), 8, LINE), "active": ("#27272d", (24, 32), 8, "#36363d"),
+        "pressed": ("#18181c", (24, 32), 8, LINE), "disabled": (SURFACE, (24, 32), 8, "#1e1e23")}, TEXT)
 
-    s.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT, rowheight=28,
-                bordercolor=LINE, lightcolor=PANEL, darkcolor=PANEL)
+    s.configure("Treeview", background=SURFACE, fieldbackground=SURFACE, foreground=TEXT,
+                rowheight=34, borderwidth=0, relief="flat", font=BODY_FONT)
     s.map("Treeview", background=[("selected", SELECT)], foreground=[("selected", TEXT)])
-    s.configure("Treeview.Heading", background=RAISED, foreground=MUTED, relief="flat", padding=(8, 6),
-                bordercolor=LINE, lightcolor=RAISED, darkcolor=RAISED,
-                font=LABEL_FONT)
-    s.map("Treeview.Heading", background=[("active", RAISED)])
+    s.configure("Treeview.Heading", background=SURFACE, foreground=FAINT, relief="flat",
+                padding=(10, 10, 10, 8), borderwidth=0, font=LABEL_FONT)
+    s.map("Treeview.Heading", background=[("active", SURFACE)], foreground=[("active", MUTED)])
     s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+    s.layout("Treeview.Item", [("Treeitem.padding", {"sticky": "nswe", "children": [
+        ("Treeitem.image", {"side": "left", "sticky": ""}),
+        ("Treeitem.text", {"side": "left", "sticky": ""})]})])
+    s.configure("Treeview.Item", padding=(10, 0, 0, 0))
 
-    s.configure("TScrollbar", background=RAISED, troughcolor=PANEL, bordercolor=PANEL,
-                lightcolor=RAISED, darkcolor=RAISED, arrowcolor=MUTED, gripcount=0)
-    s.map("TScrollbar", background=[("active", "#3a3a45")])
-    s.configure("TEntry", fieldbackground=PANEL, foreground=TEXT, padding=6)
-    s.configure("TCombobox", fieldbackground=PANEL, background=RAISED, foreground=TEXT,
-                arrowcolor=MUTED, padding=5)
-    s.map("TCombobox", fieldbackground=[("readonly", PANEL)], foreground=[("readonly", TEXT)],
-          selectbackground=[("readonly", PANEL)])
+    s.layout("Slim.Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+        ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+    s.configure("Slim.Vertical.TScrollbar", troughcolor=SURFACE, background="#2c2c33",
+                bordercolor=SURFACE, lightcolor="#2c2c33", darkcolor="#2c2c33",
+                arrowsize=7, gripcount=0, relief="flat")
+    s.map("Slim.Vertical.TScrollbar", background=[("active", "#3c3c45")],
+          lightcolor=[("active", "#3c3c45")], darkcolor=[("active", "#3c3c45")])
+    s.configure("TScrollbar", background=ELEVATED, troughcolor=SURFACE, bordercolor=SURFACE,
+                lightcolor=ELEVATED, darkcolor=ELEVATED, arrowcolor=MUTED, gripcount=0)
+
+    s.configure("TEntry", fieldbackground=SURFACE, foreground=TEXT, padding=8)
+    s.configure("TCombobox", fieldbackground=ELEVATED, background=ELEVATED, foreground=TEXT,
+                arrowcolor=MUTED, padding=(10, 7), bordercolor=LINE, lightcolor=ELEVATED,
+                darkcolor=ELEVATED, arrowsize=12)
+    s.map("TCombobox", fieldbackground=[("readonly", ELEVATED)], foreground=[("readonly", TEXT)],
+          selectbackground=[("readonly", ELEVATED)], selectforeground=[("readonly", TEXT)],
+          bordercolor=[("focus", "#3a3a42"), ("active", "#3a3a42")])
     s.configure("TSeparator", background=LINE)
 
 
-def text_box(parent, **kw):
+def text_box(parent, bg=SURFACE, **kw):
     """A read-only text area in the app's colours."""
-    return tk.Text(parent, wrap="word", state="disabled", padx=12, pady=10, relief="flat",
-                   bg=PANEL, fg=TEXT, insertbackground=TEXT, selectbackground=SELECT,
-                   highlightthickness=1, highlightbackground=LINE, highlightcolor=LINE,
-                   font=("Segoe UI", 10), spacing1=1, spacing3=1, **kw)
+    t = tk.Text(parent, wrap="word", state="disabled", padx=16, pady=12, relief="flat", bd=0,
+                bg=bg, fg=TEXT, insertbackground=TEXT, selectbackground=SELECT,
+                highlightthickness=0, font=BODY_FONT, spacing1=2, spacing3=2, **kw)
+    t.tag_configure("title", font=BUTTON_FONT, spacing3=4)
+    t.tag_configure("muted", foreground=MUTED)
+    for name, colour in (("good", GOOD), ("note", NEUTRAL), ("caution", CAUTION), ("danger", DANGER)):
+        t.tag_configure(name, foreground=colour)
+    return t
 
 
 def list_box(parent, **kw):
-    return tk.Listbox(parent, bg=PANEL, fg=TEXT, selectbackground=SELECT, selectforeground=TEXT,
-                      relief="flat", highlightthickness=1, highlightbackground=LINE,
-                      highlightcolor=LINE, font=("Segoe UI", 10), **kw)
+    return tk.Listbox(parent, bg=SURFACE, fg=TEXT, selectbackground=SELECT, selectforeground=TEXT,
+                      relief="flat", bd=0, highlightthickness=0, font=BODY_FONT, **kw)
 
 
-def banner(parent, title, subtitle, height=92):
-    """The window's header: a dark strip with angled red and gold slashes."""
+def card(parent, padding=16, **kw):
+    """A flat surface for grouping, slightly lighter than the window."""
+    return ttk.Frame(parent, style="Card.TFrame", padding=padding, **kw)
+
+
+class AutoScrollbar(ttk.Scrollbar):
+    """A slim scrollbar that hides itself while everything fits."""
+
+    def set(self, first, last):
+        if float(first) <= 0 and float(last) >= 1:
+            if self.winfo_ismapped():
+                self._packed = self.pack_info()
+                self.pack_forget()
+        elif not self.winfo_ismapped() and getattr(self, "_packed", None):
+            self.pack(**self._packed)
+        super().set(first, last)
+
+
+def scrollbar(parent, **kw):
+    return AutoScrollbar(parent, style="Slim.Vertical.TScrollbar", **kw)
+
+
+def header(parent, title, kicker, height=72):
+    """The window's top bar: the mark, a small kicker and the title."""
+    from PIL import ImageTk
     c = tk.Canvas(parent, height=height, bg=BG, highlightthickness=0, bd=0)
+    c._mark = ImageTk.PhotoImage(icon_image(40))
 
     def draw(_=None):
         c.delete("all")
-        w, h = max(c.winfo_width(), 400), height
-        c.create_rectangle(0, 0, w, h, fill=PANEL, width=0)
-        c.create_polygon(0, 0, 112, 0, 82, h, 0, h, fill=ACCENT, width=0)
-        c.create_polygon(122, 0, 134, 0, 104, h, 92, h, fill=GOLD, width=0)
-        c.create_polygon(144, 0, 150, 0, 120, h, 114, h, fill=ACCENT, width=0)
-        for x in range(w - 300, w + 40, 26):  # faint stripes on the right
-            c.create_polygon(x, 0, x + 12, 0, x - 18, h, x - 30, h, fill="#1b1b21", width=0)
-        c.create_line(0, h - 1, w, h - 1, fill=ACCENT, width=2)
-        mark(c, 41, h // 2, 30)
-        c.create_text(170, h // 2 - 12, text=title.upper(), anchor="w", fill=TEXT, font=TITLE_FONT)
-        c.create_text(172, h // 2 + 22, text=subtitle.upper(), anchor="w", fill=GOLD, font=LABEL_FONT)
+        h = height
+        c.create_image(24, h // 2, image=c._mark, anchor="w")
+        c.create_text(78, h // 2 - 10, text=spaced(kicker), anchor="w", fill=ACCENT, font=LABEL_FONT)
+        c.create_text(77, h // 2 + 9, text=title, anchor="w", fill=TEXT, font=TITLE_FONT)
 
     c.bind("<Configure>", draw)
     return c
 
 
-BOLT = [(0.58, 0.0), (0.22, 0.56), (0.46, 0.56), (0.34, 1.0), (0.80, 0.38), (0.55, 0.38), (0.72, 0.0)]
+banner = header  # older name
 
 
-def mark(canvas, x, y, size):
-    """The app's lightning mark, centred on (x, y)."""
-    points = [(x + (px - 0.5) * size * 1.3, y + (py - 0.5) * size * 1.6) for px, py in BOLT]
-    shadow = [(px + 3, py + 3) for px, py in points]
-    canvas.create_polygon(*[v for p in shadow for v in p], fill="#5a0412", width=0)
-    canvas.create_polygon(*[v for p in points for v in p], fill=GOLD, outline="#fff2c4", width=1)
+class Switch(tk.Canvas):
+    """An on/off switch. `command(on)` runs when the user flips it."""
+
+    W, H = 40, 22
+
+    def __init__(self, parent, command=None, bg=SURFACE):
+        super().__init__(parent, width=self.W, height=self.H, bg=bg, highlightthickness=0, bd=0,
+                         cursor="hand2")
+        from PIL import ImageTk
+        self.command, self.on, self.enabled, self._pos = command, False, True, 0.0
+        self._faces = {key: ImageTk.PhotoImage(_switch_face(*key)) for key in
+                       ((False, True), (True, True), (False, False), (True, False))}
+        self._knob = ImageTk.PhotoImage(_knob())
+        self.bind("<Button-1>", self._click)
+        self._draw()
+
+    def set(self, on, animate=True):
+        on = bool(on)
+        if on == self.on:
+            return
+        self.on = on
+        if animate and self.winfo_ismapped():
+            self._slide()
+        else:
+            self._pos = float(on)
+            self._draw()
+
+    def enable(self, enabled):
+        self.enabled = enabled
+        self["cursor"] = "hand2" if enabled else ""
+        self._draw()
+
+    def _click(self, _):
+        if self.enabled and self.command:
+            self.command(not self.on)
+
+    def _slide(self):
+        target = float(self.on)
+        self._pos = min(1.0, max(0.0, self._pos + (0.25 if target > self._pos else -0.25)))
+        self._draw()
+        if self._pos != target:
+            self.after(12, self._slide)
+
+    def _draw(self):
+        self.delete("all")
+        self.create_image(0, 0, image=self._faces[(self._pos >= 0.5, self.enabled)], anchor="nw")
+        self.create_image(2 + self._pos * (self.W - self.H), 2, image=self._knob, anchor="nw")
 
 
-def icon_image(size=256):
-    """The app icon: a gold lightning bolt over a red slash on black."""
+def _switch_face(on, enabled):
     from PIL import Image, ImageDraw
-    big = size * 4
-    im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    r = big // 7
-    d.rounded_rectangle((0, 0, big - 1, big - 1), radius=r, fill=(14, 14, 18, 255))
-    s = big
-    d.polygon([(0.30 * s, 0), (0.62 * s, 0), (0.38 * s, s), (0.06 * s, s)], fill=(200, 16, 46, 255))
-    d.polygon([(0.70 * s, 0), (0.78 * s, 0), (0.54 * s, s), (0.46 * s, s)], fill=(200, 16, 46, 255))
-    bolt = [(0.12 * s + px * 0.76 * s, 0.08 * s + py * 0.84 * s) for px, py in BOLT]
-    d.polygon([(px + 0.025 * s, py + 0.025 * s) for px, py in bolt], fill=(60, 0, 10, 255))
-    d.polygon(bolt, fill=(232, 184, 40, 255), outline=(255, 240, 190, 255), width=max(2, s // 90))
-    mask = Image.new("L", (big, big), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, big - 1, big - 1), radius=r, fill=255)
-    im.putalpha(Image.composite(im.getchannel("A"), mask, mask))
+    k, w, h = 4, Switch.W, Switch.H
+    colour = (ACCENT if on else "#34343c") if enabled else ("#4a1a26" if on else "#222228")
+    im = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+    ImageDraw.Draw(im).rounded_rectangle((0, 0, w * k - 1, h * k - 1), radius=h * k // 2, fill=colour)
+    return im.resize((w, h), Image.LANCZOS)
+
+
+def _knob():
+    from PIL import Image, ImageDraw
+    k, d = 4, Switch.H - 4
+    im = Image.new("RGBA", (d * k, d * k), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse((0, 0, d * k - 1, d * k - 1), fill=(250, 250, 252, 255))
+    return im.resize((d, d), Image.LANCZOS)
+
+
+# The mark: a lightning bolt split by a diagonal cut, silver above and crimson below.
+BOLT = [(0.60, 0.14), (0.30, 0.54), (0.47, 0.54), (0.38, 0.86), (0.72, 0.44), (0.55, 0.44), (0.66, 0.14)]
+
+
+def _gradient(size, top, bottom):
+    from PIL import Image
+    g = Image.new("RGBA", (1, 256))
+    for y in range(256):
+        t = y / 255
+        g.putpixel((0, y), tuple(int(a + (b - a) * t) for a, b in zip(top, bottom)))
+    return g.resize(size, Image.BICUBIC)
+
+
+def icon_image(size=256, tile=True):
+    """The app mark. With `tile`, it sits on a graphite rounded square, as in the app icon."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    s = max(size, 64) * 4
+    if tile:
+        im = _gradient((s, s), (30, 31, 36, 255), (8, 8, 10, 255))
+        glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        ImageDraw.Draw(glow).ellipse((0.1 * s, 0.55 * s, 0.9 * s, 1.3 * s), fill=(200, 16, 46, 70))
+        im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(s * 0.14)))
+    else:
+        im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    bolt = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(bolt).polygon([(x * s, y * s) for x, y in BOLT], fill=255)
+    a, b = (0, 0.66 * s), (s, 0.40 * s)
+    upper = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(upper).polygon([(0, 0), (s, 0), b, a], fill=255)
+    cut = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(cut).line((a, b), fill=255, width=int(s * 0.03))
+    top = ImageChops.subtract(ImageChops.multiply(bolt, upper), cut)
+    bottom = ImageChops.subtract(ImageChops.subtract(bolt, upper), cut)
+    shadow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    shadow.putalpha(bolt.filter(ImageFilter.GaussianBlur(s * 0.025)).point(lambda v: int(v * 0.7)))
+    im = Image.alpha_composite(im, ImageChops.offset(shadow, 0, int(s * 0.02)))
+    silver = _gradient((s, s), (255, 255, 255, 255), (160, 162, 170, 255))
+    silver.putalpha(top)
+    red = _gradient((s, s), (240, 40, 70, 255), (150, 10, 32, 255))
+    red.putalpha(bottom)
+    im = Image.alpha_composite(Image.alpha_composite(im, silver), red)
+    if tile:
+        r = int(s * 0.225)
+        edge = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        ImageDraw.Draw(edge).rounded_rectangle((2, 2, s - 3, s - 3), radius=r,
+                                               outline=(255, 255, 255, 34), width=int(s * 0.006))
+        im = Image.alpha_composite(im, edge)
+        mask = Image.new("L", (s, s), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, s - 1, s - 1), radius=r, fill=255)
+        im.putalpha(ImageChops.multiply(im.getchannel("A"), mask))
     return im.resize((size, size), Image.LANCZOS)
 
 
