@@ -208,7 +208,8 @@ class SlotRow(ttk.Frame):
 
 def dialog_buttons(parent, ok_text, ok, cancel):
     row = ttk.Frame(parent, padding=(24, 16, 24, 20))
-    ttk.Button(row, text=ok_text, command=ok, style="Accent.TButton").pack(side="right")
+    row.ok = ttk.Button(row, text=ok_text, command=ok, style="Accent.TButton")
+    row.ok.pack(side="right")
     ttk.Button(row, text="Cancel", command=cancel, style="Ghost.TButton").pack(side="right", padx=8)
     return row
 
@@ -778,19 +779,19 @@ class Picker(tk.Toplevel):
         self.app, self.tmp, self.pictures = app, tmp, pictures
         self.reports, self.targets = {str(r.path): r for r in reports}, {}
         self.title("Install")
-        self.geometry("1180x820")
-        self.minsize(980, 680)
+        self.geometry(f"1180x{820 if len(reports) > 8 else 720}")
+        self.minsize(980, 620)
         head = ttk.Frame(self, padding=(24, 22, 24, 14))
         head.pack(fill="x")
         ttk.Label(head, text=theme.spaced("Install"), style="Section.TLabel").pack(anchor="w")
         ttk.Label(head, text=f"{len(reports)} file{'s' * (len(reports) != 1)} found",
                   font=theme.HEADING_FONT).pack(anchor="w", pady=(2, 4))
         ttk.Label(head, wraplength=1100, style="Small.TLabel", text=(
-            "Select what to install (Ctrl+click for several). Files that change the same costume "
-            "are usually alternatives, so pick one. Load order is set during installation: a mod "
-            "for fewer characters loads after a pack for many.")).pack(anchor="w")
-        row = dialog_buttons(self, "Install selected", self.install, self.close)
+            "Ctrl+click picks several and Ctrl+A picks all. Files for the same costume are usually "
+            "alternatives, so choose one. Load order is set for you.")).pack(anchor="w")
+        row = dialog_buttons(self, "Install", self.install, self.close)
         row.pack(side="bottom", fill="x")
+        self.ok = row.ok
         self.slots = SlotRow(self, app.manager.game, self.choose)
         self.slots.configure(padding=(24, 4, 24, 0))
         self.slots.pack(side="bottom", fill="x")
@@ -808,8 +809,10 @@ class Picker(tk.Toplevel):
         self.tree.bind("<<TreeviewSelect>>", self.on_select, add=True)
         if len(reports) == 1:
             self.tree.selection_set(str(reports[0].path))
+        self.on_select()
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<Escape>", lambda _: self.close())
+        self.bind("<Control-a>", lambda _: (self.tree.selection_set(self.tree.get_children()), "break")[1])
         self.transient(app)
         place_over(self, app)
         self.grab_set()
@@ -817,6 +820,8 @@ class Picker(tk.Toplevel):
     def on_select(self, _=None):
         """Preview the file clicked last; its slot is the one being chosen."""
         picked = self.tree.selection()
+        self.ok["text"] = f"Install {len(picked)} mods" if len(picked) > 1 else "Install"
+        self.ok.state(["!disabled" if picked else "disabled"])
         self.current = self.tree.focus() if self.tree.focus() in picked else (picked or ("",))[-1]
         report = self.reports.get(self.current)
         self.slots.show(report, self.targets.get(self.current))
