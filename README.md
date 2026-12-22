@@ -8,21 +8,22 @@ character.
 
 Run `Tekken8ModPatcher.exe`. The game folder is found through Steam.
 
-- **Check** runs when the app opens. Select a mod to see what was found.
+- **Check** runs when the app opens, and again with **Check again** or F5. Select a mod to see
+  what was found. Type in the filter field (Ctrl+F) to narrow the list by mod or character.
 - **Repair** fixes every problem marked "Repair can fix this", in the selected mods or, with
   nothing selected, in all of them.
-- **Install archive…** opens `.zip`, `.rar`, `.7z`, `.utoc` and `.pak` files (`.rar` and `.7z`
-  need [7-Zip](https://www.7-zip.org)). It shows what the download contains and which
-  characters it changes, and you choose what to install. For a costume you can also choose
-  which of the character's four costume slots it goes in.
+- **Install mod…** (Ctrl+O) opens `.zip`, `.rar`, `.7z`, `.utoc` and `.pak` files (`.rar` and
+  `.7z` need [7-Zip](https://www.7-zip.org)), and **From folder…** a folder of mod files. It
+  shows what the download contains and which characters it changes, and you choose what to
+  install. For a costume you can also choose which of the character's four costume slots it
+  goes in.
 - **Change slot…** moves an installed costume to another slot.
-- **Continue screen…** chooses the character on the screen shown before the main menu, and what
-  they wear there.
-- **Skip opening videos** makes the game start on the continue screen. Press it again to get
-  the videos back.
-- **Choose picture…** sets the preview picture of a mod.
-- **Remove** moves a mod out of the game. **Undo** reverses the last change, as many times as
-  you like.
+- **Picture…** sets the preview picture of a mod.
+- **Remove** (Delete) moves a mod out of the game after asking. **Undo** (Ctrl+Z) reverses the
+  last change, as many times as you like.
+- Under **Game**, **Continue screen** shows who is on the screen before the main menu, and
+  **Change…** chooses the character and what they wear there. The **Skip opening videos**
+  switch makes the game start on the continue screen; switch it off to get the videos back.
 
 Close the game before you change mods. Nothing is deleted: removed files and the history are
 kept in `.tekken8-mod-patcher` in your user folder.
@@ -118,10 +119,10 @@ itself has changed, the app says so and writes nothing.
 The game plays a logo video and an opening movie each time it starts, and waits for them before the
 continue screen. The app sets the two videos aside and puts in their place copies cut down to their
 first picture, which is gone in a thirtieth of a second. The picture size and format stay the same, so
-the game plays them as normal videos that end at once. The originals are kept, and **Play opening
-videos** or Undo puts them back.
+the game plays them as normal videos that end at once. The originals are kept, and switching
+**Skip opening videos** off, or Undo, puts them back.
 
-A game update or a Steam file check restores the original videos. Press the button again afterwards.
+A game update or a Steam file check restores the original videos. Switch it on again afterwards.
 
 ## Oodle library
 
