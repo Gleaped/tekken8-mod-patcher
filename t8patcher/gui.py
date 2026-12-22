@@ -19,7 +19,7 @@ COLOURS = {OK: theme.GOOD, NOTE: theme.NEUTRAL, WARN: theme.CAUTION, CRASH: them
 TAGS = {OK: "good", NOTE: "note", WARN: "caution", CRASH: "danger"}
 NO_OODLE = ("Costume slots, the continue screen and the game's pictures need the Oodle library. "
             "Put oo2core_8_win64.dll next to the app and restart it.")
-LARGE, SMALL = (236, 304), (112, 152)
+LARGE, SMALL = (236, 280), (112, 152)
 
 
 def details(report):
@@ -257,7 +257,7 @@ class App(tk.Tk):
         theme.set_icon(self)
         theme.dark_title(self)
         self.geometry("1240x800")
-        self.minsize(1060, 680)
+        self.minsize(1060, 780)
         self.reports, self.manager, self.screen_name = {}, None, None
         self.results = queue.Queue()
         self.buttons = []
@@ -307,9 +307,9 @@ class App(tk.Tk):
         body.pack(fill="both", expand=True)
         side = ttk.Frame(body, padding=(16, 0, 0, 0))
         side.pack(side="right", fill="y")
+        self.game_card(side).pack(side="bottom", fill="x", pady=(16, 0))
         self.preview = Preview(side)
         self.preview.pack(fill="x")
-        self.game_card(side).pack(fill="x", pady=(16, 0))
 
         main = ttk.Frame(body)
         main.pack(side="left", fill="both", expand=True)
