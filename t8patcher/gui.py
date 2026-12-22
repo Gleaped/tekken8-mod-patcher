@@ -4,7 +4,7 @@ import tempfile
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, ttk
 
 from PIL import Image, ImageDraw, ImageTk
 
@@ -207,6 +207,39 @@ def dialog_buttons(parent, ok_text, ok, cancel):
     return row
 
 
+def ask(app, heading, text, ok_text=None, kicker=None):
+    """A small dialog in the app's style. With ok_text it asks, and returns True on yes."""
+    w = tk.Toplevel(app)
+    w.title(app.title())
+    w.resizable(False, False)
+    answer = []
+    body = ttk.Frame(w, padding=(24, 22, 24, 0))
+    body.pack(fill="x")
+    ttk.Frame(body, width=400, height=0).pack()
+    if kicker:
+        ttk.Label(body, text=theme.spaced(kicker), style="Section.TLabel").pack(anchor="w")
+    ttk.Label(body, text=heading, font=theme.HEADING_FONT, wraplength=420).pack(anchor="w", pady=(2, 8))
+    ttk.Label(body, text=text, style="Muted.TLabel", wraplength=420, justify="left").pack(anchor="w")
+    if ok_text:
+        row = dialog_buttons(w, ok_text, lambda: (answer.append(True), w.destroy()), w.destroy)
+    else:
+        row = ttk.Frame(w, padding=(24, 16, 24, 20))
+        ttk.Button(row, text="OK", command=w.destroy, style="Accent.TButton").pack(side="right")
+    row.pack(fill="x")
+    w.bind("<Escape>", lambda _: w.destroy())
+    w.bind("<Return>", lambda _: (answer.append(bool(ok_text)), w.destroy()))
+    w.transient(app)
+    place_over(w, app)
+    w.grab_set()
+    w.focus_set()
+    app.wait_window(w)
+    return bool(answer)
+
+
+def tell(app, heading, text):
+    ask(app, heading, text, kicker="Something went wrong")
+
+
 def place_over(window, app):
     """Centre a dialog over the main window."""
     theme.dark_title(window)
@@ -377,7 +410,7 @@ class App(tk.Tk):
             self.busy(False)
             self.status["text"] = ""
             if error:
-                messagebox.showerror(self.title(), str(error) or type(error).__name__)
+                tell(self, "That did not work", str(error) or type(error).__name__)
             else:
                 then(result)
 
@@ -506,7 +539,7 @@ class App(tk.Tk):
             try:
                 self.manager.pictures.set(report.path, path)
             except (OSError, Image.DecompressionBombError) as e:
-                messagebox.showerror(self.title(), f"That picture could not be opened: {e}")
+                tell(self, "That picture could not be opened", str(e))
             self.on_select()
 
     def change_screen(self):
@@ -520,8 +553,8 @@ class App(tk.Tk):
         if not paths:
             return
         names = "\n".join(Path(p).stem for p in paths[:8]) + ("\n…" if len(paths) > 8 else "")
-        if messagebox.askyesno(self.title(), f"Remove {len(paths)} mod{'s' * (len(paths) > 1)}?\n\n{names}"
-                               "\n\nUndo can put them back."):
+        many = f"{len(paths)} mods" if len(paths) > 1 else "this mod"
+        if ask(self, f"Remove {many}?", names + f"\n\nUndo can put {'them' if len(paths) > 1 else 'it'} back.", "Remove", kicker="Remove"):
             self.change("Removing…", lambda: [self.manager.remove(p) for p in paths])
 
     def show_videos(self):
