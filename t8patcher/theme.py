@@ -17,6 +17,7 @@ PICTURE = "#08080a"
 GOOD, NEUTRAL, CAUTION, DANGER = "#46c46a", "#9d9daa", "#e8b828", "#ff4d5e"
 TITLE_FONT = ("Bahnschrift SemiBold Condensed", 26)
 LABEL_FONT = ("Bahnschrift SemiBold", 9)
+HEADING_FONT = ("Bahnschrift SemiBold", 13)
 BUTTON_FONT = ("Bahnschrift SemiBold", 10)
 
 

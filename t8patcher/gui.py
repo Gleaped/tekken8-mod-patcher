@@ -170,7 +170,7 @@ class App(tk.Tk):
         place = ttk.Frame(header, style="Panel.TFrame", padding=(0, 0, 12, 0))
         place.pack(side="right")
         ttk.Label(place, text="GAME FOLDER", style="PanelMuted.TLabel",
-                  font=("Segoe UI Semibold", 8)).pack(anchor="e")
+                  font=theme.LABEL_FONT).pack(anchor="e")
         ttk.Label(place, textvariable=self.folder, style="Panel.TLabel").pack(anchor="e")
         ttk.Frame(self, height=1, style="Line.TFrame").pack(fill="x")
 
@@ -411,7 +411,7 @@ class SlotDialog(tk.Toplevel):
         self.title("Change costume slot")
         self.resizable(False, False)
         ttk.Label(self, padding=(16, 14, 16, 0), text=report.path.name,
-                  font=("Segoe UI Semibold", 12)).pack(anchor="w")
+                  font=theme.HEADING_FONT).pack(anchor="w")
         self.slots = SlotRow(self, app.manager.game, lambda _: None)
         self.slots.configure(padding=(16, 8))
         self.slots.pack(fill="x")
