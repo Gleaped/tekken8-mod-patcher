@@ -72,12 +72,18 @@ def can_move(report):
     return len(report.slots) == 1
 
 
-def make_tree(parent, **kw):
+HEADINGS = {"#0": "MOD", "status": "STATUS", "who": "COSTUME"}
+SORT_KEYS = {"#0": lambda r: r.path.stem.lower(),
+             "status": lambda r: (-r.level, r.path.stem.lower()),
+             "who": lambda r: (who(r).lower(), r.path.stem.lower())}
+
+
+def make_tree(parent, on_sort=None, **kw):
     frame = theme.card(parent, padding=(2, 2, 6, 2))
     tree = ttk.Treeview(frame, columns=("status", "who"), **kw)
-    for col, title, width, stretch in (("#0", "MOD", 340, True), ("status", "STATUS", 140, False),
-                                        ("who", "COSTUME", 210, True)):
-        tree.heading(col, text=theme.spaced(title), anchor="w")
+    for (col, title), width, stretch in zip(HEADINGS.items(), (340, 140, 210), (True, False, True)):
+        tree.heading(col, text=theme.spaced(title), anchor="w",
+                     command=(lambda c=col: on_sort(c)) if on_sort else "")
         tree.column(col, width=width, anchor="w", stretch=stretch)
     tree.dots = {level: dot(colour) for level, colour in COLOURS.items()}
     for level, colour in COLOURS.items():
@@ -331,7 +337,8 @@ class App(tk.Tk):
                               else hint.place(in_=find, x=34, rely=0.5, anchor="w"))
         self.bind("<Control-f>", lambda _: (find.focus_set(), find.select_range(0, "end")))
         find.bind("<Escape>", lambda _: (self.search.set(""), self.tree.focus_set()))
-        frame, self.tree = make_tree(main)
+        self.sort = ("#0", False)
+        frame, self.tree = make_tree(main, on_sort=self.sort_by)
         frame.pack(fill="both", expand=True)
         self.empty = ttk.Label(frame, style="Empty.TLabel", justify="center")
         self.tree.bind("<<TreeviewSelect>>", self.on_select, add=True)
@@ -454,10 +461,21 @@ class App(tk.Tk):
         self.write("Select a mod to see what was found." if reports else
                    "No mods installed yet. Choose Install mod to add one.")
 
+    def sort_by(self, col):
+        """Sort by a column; choosing it again reverses the order."""
+        last, back = self.sort
+        self.sort = (col, not back if col == last else False)
+        for c, title in HEADINGS.items():
+            mark = ("  \u2193" if self.sort[1] else "  \u2191") if c == col else ""
+            self.tree.heading(c, text=theme.spaced(title) + mark)
+        self.show_list()
+
     def show_list(self):
         words = self.search.get().lower().split()
-        shown = [r for r in self.reports.values()
-                 if all(w in (r.path.stem + " " + who(r)).lower() for w in words)]
+        col, back = self.sort
+        shown = sorted((r for r in self.reports.values()
+                        if all(w in (r.path.stem + " " + who(r)).lower() for w in words)),
+                       key=SORT_KEYS[col], reverse=back)
         kept = self.tree.selection()
         fill(self.tree, shown)
         if shown or not self.manager:
